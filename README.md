@@ -17,15 +17,18 @@ Two lines of theory meet here:
 | Oursland, *Gradient Descent as Implicit EM in Distance-Based Neural Models* ([arXiv:2512.24780](https://arxiv.org/abs/2512.24780)) | **Why softmax over distances is EM.** For any log-sum-exp objective over distances, ∂L/∂d_j = −r_j, the posterior responsibility. Attention is the query-conditioned case, and cross-entropy is the label-clamped case. |
 | Oursland, *Deriving Decoder-Free Sparse Autoencoders from First Principles* ([arXiv:2601.06478](https://arxiv.org/abs/2601.06478)) | **Why LSE models collapse, and how to stop it.** LSE alone collapses, just as a GMM would without its log-determinant term. InfoMax-style variance and decorrelation terms provide the missing volume control. |
 
-The bet: the JEPA theory says *where* the representation should live. The distance/EM theory says *what each weight inside a layer means statistically*. Together they could give a recipe for setting every weight without SGD.
+The bet: the JEPA theory says *where* the representation should live. The distance/EM theory says *what each weight inside a layer means statistically*. Together they *motivate an experiment*: setting every weight without SGD. They don't establish that independently fitted layers compose into useful deep computation; that is what we are testing.
 
 ### What the theory does *not* yet license
 
 These are hypotheses for this repo to test. They are not consequences of the papers:
 
 - **"Replace gradient descent with explicit EM."** 2512.24780 shows that gradient descent *performs* implicit EM on LSE objectives. It does not show that greedy, layer-wise explicit EM reaches a solution as good as end-to-end training. Whether it does is experiment E1.
-- **"Token embeddings are Platonic."** Theorem 1 of 2610.39302 is about embeddings of *world states* learned from good views. A token co-occurrence graph built inside single sentences is exactly the bad-view kernel the paper criticizes. A good-view kernel needs genuinely multi-view data (Flickr30k / COCO, 5 captions per image), and even then a token-level graph is our extrapolation.
-- **"A variance clamp is the volume control of 2601.06478."** A variance floor is a crude stand-in. The paper's mechanism is a variance + decorrelation (InfoMax) term, and in a proper Gaussian likelihood the log-det term does that job.
+- **"Token embeddings are Platonic."** Theorem 1 of 2610.39302 is about embeddings of *world states* learned from good views. A token co-occurrence graph built inside single sentences is a same-document kernel, the kind the paper calls bad views. We haven't derived that it is *the* paper's next-token kernel. A good-view kernel needs genuinely multi-view data (Flickr30k / COCO, 5 captions per image), and even then a token-level graph is our extrapolation.
+- **"A variance clamp is the volume control of 2601.06478."** A variance floor is a crude stand-in. The paper's mechanism is a variance + decorrelation (InfoMax) term. Three separate things are needed:
+  - the log-det term, which makes Gaussian density comparisons correct but does **not** prevent singular covariances or redundant components;
+  - a variance constraint or prior, against singularities;
+  - decorrelation, against redundancy.
 
 ---
 
@@ -35,15 +38,23 @@ These are hypotheses for this repo to test. They are not consequences of the pap
 
 - Build a sparse token-pair matrix A and normalize: K = D^{-1/2} A D^{-1/2}.
 - **Good-view kernel (main):** on Flickr30k/COCO, A[u,v] = Σ_scenes Σ_{i≠j} count_u(caption_i)·count_v(caption_j). Tokens are linked when they appear in *different* captions of the *same* image.
-- **Bad-view kernel (control):** within-window co-occurrence in single documents (TinyStories). This is classic spectral/LSA word embedding, the thing the good-view kernel should beat.
-- Take the top d_model + 1 eigenvectors (`torch.linalg.eigh` for vocab ≲ 10k, `scipy.sparse.linalg.eigsh` / `torch.lobpcg` above that). **Drop the trivial one.** Scale each row by 1/√p(token) per Prop. 1 and verify the claimed whitening numerically. Do **not** row-normalize: that destroys both the eigen-structure and the whitening.
+- **Bad-view kernel (control):** within-caption window co-occurrence **on the same caption corpus**. Comparing TinyStories to Flickr30k would change domain, size and pairing all at once, so the kernel comparison must hold the corpus fixed. Within-document co-occurrence on TinyStories is still used for the TinyStories LM experiments, where no views exist.
+- Take the top eigenvectors (`torch.linalg.eigh` for vocab ≲ 10k, `scipy.sparse.linalg.eigsh` / `torch.lobpcg` above that) and scale each row by 1/√p(token) per Prop. 1. Do **not** row-normalize: that destroys both the eigen-structure and the whitening.
+- **p must be the degree measure of the graph actually decomposed.** Smoothing token frequencies independently of the eigenvectors breaks the whitening. Smooth the *graph*, then recompute degrees.
+- **Trivial directions:** find connected components explicitly. Either restrict to the giant component (out-of-component tokens get a fallback embedding) or drop *all* component-indicator eigenvectors. A global background/teleport term also connects the graph, but it changes the graph's meaning, and it must be applied implicitly (rank-1 term in the matvec) to keep the graph sparse.
+- Verify ‖E_p[eeᵀ] − I‖ numerically every time.
 
 ### Stage 2: attention as a conditional mixture
 
 Attention weights are query-conditioned responsibilities r_{t,j} = softmax_j(−‖q_t − k_j‖²) (2512.24780). To set W_Q, W_K without SGD:
 
 - Collect (query-side state, key-side state) pairs, compute **actual CCA**, and set W_Q = Σ_XX^{-1/2} U_k and W_K = Σ_YY^{-1/2} V_k. The distance is then measured in the whitened shared subspace.
-- The pairing defines the head. Pairing x_t with x_{t−1} can only produce a previous-token head. To get useful heads, also pair x_t with past states x_j that *predict the target* y_t (for example, weighted by how much x_j reduces ridge error on y_t). Split the top canonical directions across heads.
+- The pairing defines the metric. Fitting it on (x_t, x_{t−1}) pairs doesn't restrict inference to the previous token, since attention still ranges over the whole context. But nothing in that fit is aimed at routing *useful* information. Report 002 showed context-correlation CCA gives no gain even with sharp attention.
+- **There is no ridge solution for W_Q, W_K**: attention is nonlinear in them. Target-aware options, roughly in order of how closed-form they are:
+  - (a) build target responsibilities over past positions, e.g. r*_{t,j} ∝ how much x_j reduces the ridge error on the residual at t, then fit the metric so the attention weights match r*. That is metric learning, solved iteratively.
+  - (b) CCA between x_t and the *future-shifted residual*, as a cheap heuristic.
+  - (c) a few gradient steps on W_Q, W_K alone, with everything else fixed, reported as such.
+- W_V / W_O: fit by ridge regression from attended values to the target residual, not the identity.
 - W_V / W_O: fit by ridge regression from attended values to the target residual, not the identity.
 - Use the same normalization in fit and forward (RMSNorm before each sublayer), or activations drift layer to layer.
 
@@ -53,7 +64,9 @@ The K = 4·d_model hidden units are read as prototypes.
 
 - Run explicit EM (diagonal Gaussians, mini-batched, K-means++ init) on the activations entering the MLP.
 - **The forward pass must compute the same quantity as the E-step.** Diagonal Gaussian log-likelihoods, *including the log-det term*, are linear in [z, z²]. So they can be written exactly into a Linear layer on squared + raw features, or into an OffsetL2 layer. The alternative is the \|Wz + b\| 1-D distance of 2410.19352, but then EM must fit 1-D projections, not full Gaussians. Pick one model and use it in both places.
-- Volume control: variance + decorrelation terms per 2601.06478, plus monitoring of dead prototypes.
+- Include the log-det term (correct normalization) and mixing weights π_k, with no extra temperature, or the E-step is not a GMM posterior. Add a variance prior/floor against singularities and decorrelation against redundant components (2601.06478). Monitor dead and duplicate prototypes.
+- Accumulate M-step sufficient statistics (Σr, Σrz, Σrz²) in minibatches. Never materialize (N, K, D).
+- **Gate:** before any performance number is interpreted, a test asserts that the deployed forward pass and the E-step produce identical responsibilities.
 - W_out: ridge regression from responsibilities H to the target residual: W_out = (HᵀH + λI)^{-1} HᵀY.
 
 ### Stage 4: the output head
@@ -61,6 +74,7 @@ The K = 4·d_model hidden units are read as prototypes.
 Regressing to the *next token's embedding* and decoding by nearest neighbor predicts the conditional *mean* of the possible next tokens. For branching text that mean is often no real token (the centroid problem; see *The JEPA Paradox in Language*, [arXiv:2607.23531](https://arxiv.org/abs/2607.23531)). Instead:
 
 - Fit `lm_head` against the next-token **identity**: ridge to one-hot targets as a closed-form start, then optionally a few L-BFGS steps of softmax regression on the head alone, which is convex.
+- Alternative: the spectral conditional density P(y|x) ∝ p(y)(1 + Σ_k σ_k f_k(x) g_k(y)). A truncated expansion can go negative, so count how often it does and report the correction used (clipping + renormalization changes the reconstruction).
 - The next-embedding (JEPA) target stays as an auxiliary signal for the internal layers. It is not the decoder.
 
 ---
@@ -72,6 +86,7 @@ Every attempt gets a report in [`reports/`](reports/), with commit, reproduce co
 - [000](reports/000-kickoff-literature.md): literature review and framing.
 - [001](reports/001-recipe-prototype-v1.md): recipe prototype v1. Crashes as written. When patched, MSE is non-monotone and embeddings aren't whitened.
 - [002](reports/002-recipe-prototype-v2.md): recipe prototype v2. Whitening and monotone MSE fixed, but attention is uniform and the model is worse than a bigram table on its own training set.
+- [003](reports/003-plan-revision-after-review.md): plan revision after external review. Corrections, accepted and rejected fixes, new baselines and gates.
 
 Lesson so far: the 6-sentence toy can't discriminate between methods. Next is real data with held-out cross-entropy.
 
@@ -83,10 +98,11 @@ All comparisons use held-out data and report **validation cross-entropy**. Laten
 
 | ID | Question | Setup |
 |---|---|---|
-| E0 | Baseline | nanoGPT, d=256, 4 layers, random init, AdamW, on TinyStories and on Flickr30k captions. Val CE vs. steps and vs. wall-clock. |
-| E1 | Compiled, zero backprop | Val CE of the compiled model. A per-layer linear-probe CE shows whether each compiled layer adds information. |
-| E2 | Compile → fine-tune | Steps and FLOPs to reach E0's final val CE. **Compile time is counted in the budget.** |
-| E3 | Which stage carries it | Ablate each stage back to random init. Compare good-view vs. bad-view embedding kernels. |
+| B | Cheap baselines (before anything else) | Fixed, reproducible splits. n-gram (add-k) CE; spectral embedding → ridge/softmax readout with no layers; one internally consistent mixture block + readout. If the compiler can't beat these, nothing above them matters. |
+| E0 | External reference | Standard nanoGPT, d=256, 4 layers, random init, AdamW. Val CE vs. steps and vs. wall-clock. |
+| E1 | Compiled, zero backprop | Val CE of the compiled model. A per-layer linear-probe CE shows whether each compiled layer adds information. **Time and memory measured per stage.** No throughput claims before measurement. |
+| E2 | Compile → fine-tune (**the decisive test**) | Statistical vs. random init of the **same custom architecture**, then the same SGD. Steps and FLOPs to reach a fixed val CE, compile time included. E0 is context only; comparing different architectures confounds construction with architecture. |
+| E3 | Which stage carries it | Ablate each stage back to random init. Good-view vs. bad-view kernels **on the same caption corpus**. |
 | E4 | JEPA auxiliary | During fine-tuning, add a next-embedding latent loss with SIGReg ([LeJEPA](https://arxiv.org/abs/2511.08544)) vs. CE only. |
 | E5 | (stretch) Platonic alignment | Mutual-kNN alignment of caption embeddings with a frozen image encoder, as in 2610.39302. |
 
@@ -107,4 +123,4 @@ reports/         # one report per attempt: the development history
 
 ## Status
 
-Pre-code. The design is written; two recipe prototypes have been evaluated (reports 001–002). Next step: `data.py` + `spectral.py` + the E0 baseline, so every later number has something honest to compare against.
+Pre-code. The design is written; two recipe prototypes have been evaluated (reports 001–002), and the plan was revised after external review (report 003). Next step: data splits + baseline set B, then E0.

@@ -7,6 +7,7 @@ One report per attempt, numbered in order and never rewritten after the fact. If
 | [000](000-kickoff-literature.md) | 2026-11-06 | Project kickoff and literature review | Framing: JEPA objective + closed-form "statistical compilation" of a nanoGPT |
 | [001](001-recipe-prototype-v1.md) | 2026-11-06 | Recipe prototype v1 (Gemini) | ❌ Crashes as written. When patched, MSE is non-monotone, embeddings aren't whitened, generation loops |
 | [002](002-recipe-prototype-v2.md) | 2026-11-06 | Recipe prototype v2 (Gemini's repair) | ⚠️ Whitening and monotone MSE fixed. Attention is uniform; worse than a bigram table on the training set |
+| [003](003-plan-revision-after-review.md) | 2026-11-06 | Plan revision after external review (decision record) | Corrected 7 of our own overstatements; accepted/rejected Gemini's fixes; added baseline set B, the E-step/forward gate, same-architecture E2 |
 
 ## Template
 
