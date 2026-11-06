@@ -55,7 +55,6 @@ Attention weights are query-conditioned responsibilities r_{t,j} = softmax_j(−
   - (b) CCA between x_t and the *future-shifted residual*, as a cheap heuristic.
   - (c) a few gradient steps on W_Q, W_K alone, with everything else fixed, reported as such.
 - W_V / W_O: fit by ridge regression from attended values to the target residual, not the identity.
-- W_V / W_O: fit by ridge regression from attended values to the target residual, not the identity.
 - Use the same normalization in fit and forward (RMSNorm before each sublayer), or activations drift layer to layer.
 
 ### Stage 3: MLP as Mahalanobis mixture prototypes
@@ -87,8 +86,9 @@ Every attempt gets a report in [`reports/`](reports/), with commit, reproduce co
 - [001](reports/001-recipe-prototype-v1.md): recipe prototype v1. Crashes as written. When patched, MSE is non-monotone and embeddings aren't whitened.
 - [002](reports/002-recipe-prototype-v2.md): recipe prototype v2. Whitening and monotone MSE fixed, but attention is uniform and the model is worse than a bigram table on its own training set.
 - [003](reports/003-plan-revision-after-review.md): plan revision after external review. Corrections, accepted and rejected fixes, new baselines and gates.
+- [004](reports/004-baseline-set-b.md): baseline set B on TinyStories. KN-5 reaches 2.246 val nats/token. The unregularized spectral embedding is worse than random token features, because its eigenvectors localize on junk tokens; degree regularization brings it level with random. One mixture block adds about 0.09 nats; EM adds little over k-means++ seeding.
 
-Lesson so far: the 6-sentence toy can't discriminate between methods. Next is real data with held-out cross-entropy.
+Lessons so far: the 6-sentence toy can't discriminate between methods (002). On real data, Stage 1 as specified wastes its dimensions, and Stage 3's EM converges to a near-hard quantizer pinned at the variance floor (004).
 
 ---
 
@@ -108,19 +108,22 @@ All comparisons use held-out data and report **validation cross-entropy**. Laten
 
 Diagnostics logged everywhere: effective rank of each layer's activations, prototype usage entropy and dead-prototype count, attention entropy per head, and embedding covariance spectrum.
 
-## Planned layout
+## Layout
 
 ```
-data.py          # TinyStories / Flickr30k loading + tokenizer (HF datasets)
-spectral.py      # Stage 1: good-view / bad-view kernels, eigendecomposition
-model.py         # nanoGPT-style model with distance attention + Mahalanobis MLP
-compile.py       # Stages 2–4: layer-wise statistical fitting
-train.py         # SGD baseline and fine-tuning (E0, E2, E4)
-eval.py          # val CE, probes, diagnostics
+data.py          # TinyStories splits (fit / tune / val) + BPE-4096 tokenizer, cached under data/
+ngram.py         # add-k and interpolated Kneser-Ney n-grams (baseline B1)
+spectral.py      # Stage 1: window co-occurrence kernel, (regularized) eigendecomposition
+model.py         # Stage 3: diagonal-GMM block whose forward is Linear([z², z]); explicit EM
+readout.py       # softmax readouts on fixed features
+baselines.py     # baseline set B runner (report 004)
+tests/           # gate: forward == E-step == GMM posterior; n-gram normalization
 reference/       # recipe prototypes as received (+ minimal fixes, diagnostics)
 reports/         # one report per attempt: the development history
 ```
 
+Planned: `compile.py` (Stages 2–4), `train.py` (E0, E2, E4), `eval.py` (probes, diagnostics). Flickr30k loading is planned for the good-view kernel.
+
 ## Status
 
-Pre-code. The design is written; two recipe prototypes have been evaluated (reports 001–002), and the plan was revised after external review (report 003). Next step: data splits + baseline set B, then E0.
+Baseline set B is done (report 004). Next: E0 (nanoGPT reference on the same splits, tokenizer and metric). Before compiled-model numbers mean anything, Stage 1 needs regularization plus a random-embedding control, and Stage 3 needs volume control beyond a variance floor.
