@@ -78,6 +78,25 @@ The recipe arrived with a ~200-line prototype ([`reference/recipe_prototype.py`]
 
 None of this refutes the idea. It means the prototype doesn't test it yet. The design above fixes each point.
 
+### Second revision ([`reference/recipe_v2.py`](reference/recipe_v2.py))
+
+The revised code doesn't parse as received (a stray indent on one line). It also came with no runner, so we wrote one with diagnostics. Same 6-sentence corpus, truncated to 11 tokens with the vocab built afterward; 3 seeds; all numbers are on the **training set**.
+
+| Claim | Result |
+|---|---|
+| Exact spectral whitening | ✅ ‖E_p[eeᵀ] − I‖ ≈ 1e-6 (p-weighted). Fragile: a token with no cross-view pairs gets p ≈ 0, so 1/√p blows its row up to norm ≈17, and the global `/std` then shrinks every other row toward 0. |
+| Monotone layer-wise MSE | ✅ 1.14 → 0.21 → 0.14 → 0.11 → 0.10. Ridge onto the residual, with 0 in the feasible set, guarantees this, but only on the fit set. |
+| Attention over all causal lags | ❌ Attention entropy equals the uniform-causal entropy to 3 decimals: **every head is a prefix mean.** The whitening divides by raw singular values (∝ √N), so ‖q‖ ≈ 0.08 and all distances are ≈ 0. With `--unit-whiten` attention sharpens (entropy 1.51 → 0.83), but accuracy doesn't improve. The CCA pairing (x_t vs. the causal mean of the context) isn't tied to what predicts y_t. |
+| EM ≡ forward | ✅ Same function in both, with prototypes active. "Exact GMM" is overstated: no mixing weights π_k, an extra 1/√d temperature, and `log_var` clamped in one place but not the other. |
+| It works | ❌ Final next-token accuracy: NN decode 0.65–0.72, ridge→one-hot 0.60–0.68. Memorizers on the **same data**: bigram 0.73, trigram 0.93; ridge on raw [token one-hot, position one-hot] 0.82. The compiled stack does worse than a bigram table. |
+
+Other issues that matter before scaling up:
+- The M-step builds an (N, K, D) tensor: at N = 16k tokens, K = 1024, D = 256 that's ~17 GB. Use E[z²] − μ² instead.
+- The cross-view graph links tokens at matching *relative positions*, which assumes captions are word-aligned ("the black dog chased" ↔ "a dark hound ran after"). Bag-of-words cross-caption co-occurrence is the principled kernel.
+- With disconnected view components, λ = 1 has multiplicity > 1 (5 here), so "drop index 0" drops one arbitrary component indicator rather than *the* trivial vector.
+
+Worth keeping from that round: ridge onto the residual for every sublayer, the p-weighted 1/√p whitening, the log-det term in the responsibilities, and a spectral-density readout P(y|x) ∝ p(y)(1 + Σ_k σ_k f_k(x) g_k(y)) (HaoChen et al.) to try alongside ridge→one-hot.
+
 ---
 
 ## Experiments
