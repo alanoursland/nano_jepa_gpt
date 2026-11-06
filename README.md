@@ -65,37 +65,15 @@ Regressing to the *next token's embedding* and decoding by nearest neighbor pred
 
 ---
 
-## Recipe prototype: what happened when we ran it
+## Development history
 
-The recipe arrived with a ~200-line prototype ([`reference/recipe_prototype.py`](reference/recipe_prototype.py), kept for the record). Run on its built-in 6-sentence demo corpus:
+Every attempt gets a report in [`reports/`](reports/), with commit, reproduce command, results and diagnosis. So far:
 
-- **It crashes as written.** The demo sentences have 11 and 12 words, so `torch.tensor` fails on ragged lists. `--patch` truncates them to equal length.
-- **Latent MSE is not monotonic:** 0.73 → 0.38 → 0.42 → 0.48 → 0.65 over layers 0–4. Only layer 1 helps.
-- **Embeddings are not whitened:** the covariance diagonal is ≈0.30 and the trivial eigenvector is kept. The cause is the row-normalization above.
-- **47% train next-token accuracy** on a corpus of 6 distinct sentences it was fit on. Generation loops ("the black dog dog mat mat mat mat").
-- **The MLP forward pass and the E-step compute different things.** The E-step uses full diagonal Mahalanobis distance. The forward uses \|w·(z−μ)\| along one direction per prototype, with an unrelated temperature.
-- **"CCA" is an unwhitened cross-covariance SVD** between x_t and x_{t−1}, and W_V = I.
+- [000](reports/000-kickoff-literature.md): literature review and framing.
+- [001](reports/001-recipe-prototype-v1.md): recipe prototype v1. Crashes as written. When patched, MSE is non-monotone and embeddings aren't whitened.
+- [002](reports/002-recipe-prototype-v2.md): recipe prototype v2. Whitening and monotone MSE fixed, but attention is uniform and the model is worse than a bigram table on its own training set.
 
-None of this refutes the idea. It means the prototype doesn't test it yet. The design above fixes each point.
-
-### Second revision ([`reference/recipe_v2.py`](reference/recipe_v2.py))
-
-The revised code doesn't parse as received (a stray indent on one line). It also came with no runner, so we wrote one with diagnostics. Same 6-sentence corpus, truncated to 11 tokens with the vocab built afterward; 3 seeds; all numbers are on the **training set**.
-
-| Claim | Result |
-|---|---|
-| Exact spectral whitening | ✅ ‖E_p[eeᵀ] − I‖ ≈ 1e-6 (p-weighted). Fragile: a token with no cross-view pairs gets p ≈ 0, so 1/√p blows its row up to norm ≈17, and the global `/std` then shrinks every other row toward 0. |
-| Monotone layer-wise MSE | ✅ 1.14 → 0.21 → 0.14 → 0.11 → 0.10. Ridge onto the residual, with 0 in the feasible set, guarantees this, but only on the fit set. |
-| Attention over all causal lags | ❌ Attention entropy equals the uniform-causal entropy to 3 decimals: **every head is a prefix mean.** The whitening divides by raw singular values (∝ √N), so ‖q‖ ≈ 0.08 and all distances are ≈ 0. With `--unit-whiten` attention sharpens (entropy 1.51 → 0.83), but accuracy doesn't improve. The CCA pairing (x_t vs. the causal mean of the context) isn't tied to what predicts y_t. |
-| EM ≡ forward | ✅ Same function in both, with prototypes active. "Exact GMM" is overstated: no mixing weights π_k, an extra 1/√d temperature, and `log_var` clamped in one place but not the other. |
-| It works | ❌ Final next-token accuracy: NN decode 0.65–0.72, ridge→one-hot 0.60–0.68. Memorizers on the **same data**: bigram 0.73, trigram 0.93; ridge on raw [token one-hot, position one-hot] 0.82. The compiled stack does worse than a bigram table. |
-
-Other issues that matter before scaling up:
-- The M-step builds an (N, K, D) tensor: at N = 16k tokens, K = 1024, D = 256 that's ~17 GB. Use E[z²] − μ² instead.
-- The cross-view graph links tokens at matching *relative positions*, which assumes captions are word-aligned ("the black dog chased" ↔ "a dark hound ran after"). Bag-of-words cross-caption co-occurrence is the principled kernel.
-- With disconnected view components, λ = 1 has multiplicity > 1 (5 here), so "drop index 0" drops one arbitrary component indicator rather than *the* trivial vector.
-
-Worth keeping from that round: ridge onto the residual for every sublayer, the p-weighted 1/√p whitening, the log-det term in the responsibilities, and a spectral-density readout P(y|x) ∝ p(y)(1 + Σ_k σ_k f_k(x) g_k(y)) (HaoChen et al.) to try alongside ridge→one-hot.
+Lesson so far: the 6-sentence toy can't discriminate between methods. Next is real data with held-out cross-entropy.
 
 ---
 
@@ -123,9 +101,10 @@ model.py         # nanoGPT-style model with distance attention + Mahalanobis MLP
 compile.py       # Stages 2–4: layer-wise statistical fitting
 train.py         # SGD baseline and fine-tuning (E0, E2, E4)
 eval.py          # val CE, probes, diagnostics
-reference/       # the original recipe prototype, unmodified except --patch
+reference/       # recipe prototypes as received (+ minimal fixes, diagnostics)
+reports/         # one report per attempt: the development history
 ```
 
 ## Status
 
-Pre-code. The design is written; the prototype has been evaluated and found broken in the ways listed above. Next step: `data.py` + `spectral.py` + the E0 baseline, so every later number has something honest to compare against.
+Pre-code. The design is written; two recipe prototypes have been evaluated (reports 001–002). Next step: `data.py` + `spectral.py` + the E0 baseline, so every later number has something honest to compare against.
