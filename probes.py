@@ -13,7 +13,8 @@ residual stream after block L. Labels, all automatic from the text (invalid -> -
   to_end     log(tokens left until the closing EOT)            [regression, R^2]
   ending     last sentence has more happy than sad words (1) or fewer (0); ties invalid
 Classification probes are softmax-linear on standardized activations (full-batch Adam,
-weight decay picked on a 20% split of the training positions); scored by held-out CE, its
+weight decay fixed per probe in FIXED_WD, or picked on a 20%
+split of the training positions with --sweep-wd); scored by held-out CE, its
 gain over the label prior, and accuracy. Regression probes are ridge, scored by R^2.
 Also per layer: effective rank of the activations, and linear CKA between models.
 """
@@ -40,6 +41,9 @@ HAPPY = {"happy", "smiled", "smile", "laughed", "love", "loved", "fun", "glad", 
 SAD = {"sad", "cried", "cry", "hurt", "sorry", "angry", "scared", "lost", "broke", "broken",
        "never", "alone", "bad", "upset", "died", "gone", "mad"}
 FUT_K = [1, 2, 4, 8, 16]
+# weight decay per probe, as selected on E0 (report 008); fixed so every model gets the same probe capacity
+FIXED_WD = {"fut_1": 1e-3, "fut_2": 1e-3, "fut_4": 1e-3, "fut_8": 1e-2, "fut_16": 1e-2,
+            "last_name": 1e-3, "next_name": 1e-3, "returns": 1e-2, "ending": 1e-2}
 
 
 def stories(stream, n, max_len):
@@ -153,7 +157,7 @@ def fit_softmax(Xtr, ytr, Xte, yte, C, dev, wds=(1e-3, 1e-2, 1e-1, 1.0), steps=3
         W, b = train(Xtr[tr], ytr[tr], wd)
         return F.cross_entropy(Xtr[va] @ W + b, ytr[va]).item()
 
-    best = min(wds, key=split_ce)
+    best = wds[0] if len(wds) == 1 else min(wds, key=split_ce)
     W, b = train(Xtr, ytr, best)
     logits = Xte @ W + b
     prior = torch.bincount(ytr, minlength=C).float() + 1
@@ -209,6 +213,7 @@ def main():
     ap.add_argument("--per-story", type=int, default=16)
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sweep-wd", action="store_true", help="pick weight decay per probe (report 008 E0 run) instead of FIXED_WD")
     ap.add_argument("--tag", default="")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
@@ -243,8 +248,9 @@ def main():
                     r[k] = fit_ridge(Xtr[layer][mtr], ltr[k][mtr], Xte[layer][mte], lte[k][mte])
                 else:
                     C = V if k.startswith("fut_") else len(NAMES) + 1 if k == "last_name" else len(NAMES) if k == "next_name" else 2
+                    wds = {} if args.sweep_wd else {"wds": (FIXED_WD[k],)}
                     r[k] = fit_softmax(Xtr[layer][mtr], ltr[k][mtr].astype(np.int64),
-                                       Xte[layer][mte], lte[k][mte].astype(np.int64), C, dev)
+                                       Xte[layer][mte], lte[k][mte].astype(np.int64), C, dev, **wds)
             res[layer] = r
             print(f"  L{layer} " + " ".join(f"{k}={v['gain']:.3f}" if "gain" in v else f"{k}={v['r2']:.3f}"
                                            for k, v in r.items() if isinstance(v, dict))

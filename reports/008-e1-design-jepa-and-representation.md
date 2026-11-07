@@ -94,11 +94,76 @@ Each run is scored on val CE, the sampling evaluation of 007, and the step-1 pro
 
 ## Decision criteria (stated before any run)
 
+*Revised after step 1, still before any E1 run. The name probes failed the untrained-model control, so the binding criterion is the one under "Decisions / next" at the end. The original is kept below.*
+
 - **"JEPA gives a better representation" means:** on val, the future-name, story-progress and future-token (k ≥ 4) probes improve by more than twice the E0 seed-to-seed difference, at a val CE no more than 0.02 nats/token worse than E0.
 - If **multi-token prediction** gives the same probe gains, the gain is "future-prediction auxiliary loss", not JEPA specifically.
 - If **probes improve but samples don't** (judges, blind reading), report it as such: the representation changed, the behavior didn't.
 - If **no E1 variant beats seed noise**, JEPA at this scale and budget doesn't change the representation as measured, and the next question is whether the probes are the right measure.
 
-## Results / Diagnosis / Decisions
+## Results: step 1, probe suite on E0
 
-(pending; this is a design record. Next: step 1, `probes.py` on E0.)
+`python probes.py` (defaults: 6,000 fit stories → 96k training positions, 3,000 val stories → 48k test positions, 16 per story, same positions for every model; `runs/008/probes.json`). Total 2 h 07 min, 95% of it in the five 4096-way future-token probes. Tested in `tests/test_probes.py`: labels on a hand-made story, the ending lexicon, the residual stream matching `forward`, CKA and effective rank.
+
+Changes from the plan above:
+- Label prior instead of a shuffled-label control. Probes start at the prior, so the gain over it is the shuffled-label result in expectation.
+- "Names so far" was dropped in favor of `last_name` / `next_name` / `returns`.
+- No pronoun probe.
+
+Metric: held-out **gain in nats** over the label prior (classification), or R² (`to_end`). Last layer shown, peak layer in brackets when different.
+
+| probe | prior CE | d384_l6 | d512_l8 | **d384_l6 untrained** |
+|---|---|---|---|---|
+| fut_1 | 6.00 | 3.62 | 3.79 | 1.41 [L0] → 1.25 |
+| fut_2 | 6.02 | 1.87 | 1.98 [L7: 2.00] | 0.59 |
+| fut_4 | 6.03 | 0.70 | 0.73 [L7: 0.75] | 0.17 |
+| fut_8 | 6.06 | 0.27 | 0.27 | 0.085 |
+| fut_16 | 6.07 | 0.087 | 0.096 [L7: 0.098] | 0.040 |
+| to_end (R²) | — | 0.63 [L4: 0.70] | 0.67 [L5: 0.73] | 0.44 |
+| returns | 0.52 | 0.15 [L5: 0.17] | 0.17 [L6: 0.18] | 0.10 |
+| ending | 0.45 | 0.040 | 0.045 | 0.000 |
+| last_name | 1.86 | 0.87 | 0.88 | **0.76** |
+| next_name | 2.43 | 1.05 | 1.03 | **1.03** |
+
+Per layer (gain), first to last layer:
+- fut_4: d384 0.27 → 0.38 → 0.55 → 0.59 → 0.65 → 0.68 → 0.70. Untrained 0.15 → 0.17, flat.
+- to_end: d384 0.44 → 0.59 → 0.69 → 0.69 → 0.70 → 0.69 → **0.63**. d512 peaks at L5 (0.73), then 0.73, 0.71, **0.67**.
+- next_name: d384 0.12 → 0.69 → 0.71 → 0.68 → 0.64 → 0.77 → 1.05. **Untrained** 0.04 → 0.38 → 0.69 → 0.84 → 0.94 → 0.98 → 1.03.
+
+Geometry:
+- **Effective rank:** grows with depth in the trained models (d512 335 at L1 → 460 at L7), and falls in the untrained one (338 → 275).
+- **Linear CKA** between d384 layer i and its best-matching d512 layer is 0.85–0.96. The matches fall at about the same relative depth (L3 ↔ L3, L5 ↔ L6, L6 ↔ L8).
+
+Selected weight decay:
+- fut_1 and fut_2 picked the smallest value in the grid (1e-3) in all 23 layer fits, so the grid edge may be holding them back slightly.
+- fut_8, fut_16, returns and ending mostly picked 1e-2.
+
+## Diagnosis
+
+1. **The name probes don't measure learning.** The untrained network matches or nearly matches the trained ones on `next_name` (1.03 vs 1.03–1.05) and comes close on `last_name` (0.76 vs 0.87).
+   - A random causal transformer averages its context, so which name tokens occurred is linearly readable from it.
+   - "Which name comes next" is mostly "a name that has already appeared", so a bag of past tokens solves it.
+   - Decodability without a control would have been misread here. As designed, these probes can't support claims about E1.
+2. **The future-token probes do measure learning.** At k = 4, trained models gain 0.70–0.73 nats against 0.17 for the untrained one, and the gap stays large at k = 8 (3×) and k = 16 (2.3×). These are the lookahead probes NextLat used.
+3. **Story progress and `returns` also beat the control** (R² 0.63–0.73 vs 0.44; 0.15–0.18 vs 0.10). Their gaps are smaller.
+4. **Information not needed for the next token fades in the last layer.**
+   - to_end peaks in the middle layers (L4–L5) and drops by 0.06–0.07 R² at the last layer in both models.
+   - returns, and fut_2 to fut_16 in d512, also dip at the last layer.
+   - The final layer specializes toward the next token. Mid-layer peaks are where E1 differences are most likely to show.
+5. **The ending probe is close to empty** (0.04–0.05 nats over a 0.45 prior), though it's above the untrained network's 0. The lexicon label (83% "happy") is too crude to be a primary metric.
+6. **The two sizes learn similar representations at similar relative depth** (CKA 0.85–0.96). Doubling parameters bought only slightly more decodable lookahead (fut_4 0.73 vs 0.70).
+7. **Seed noise is unknown.** Every difference between trained models above is within an amount that a second seed might move. That's why E0 seed 1 is the first E1-stage run.
+
+## Decisions / next
+
+- **Revised E1 criterion, fixed now, before any E1 run.** "JEPA gives a better representation" means:
+  - fut_4, fut_8 and fut_16 at their peak layer, and to_end at its peak layer, improve by more than twice the |E0 seed 0 − seed 1| difference;
+  - with val CE no more than 0.02 nats/token worse.
+
+  The name probes are reported but not used. `returns` and `ending` are secondary.
+- **Faster, fixed-capacity probing for comparisons:**
+  - weight decay fixed per probe at the value E0 selected (fut_1/2/4 and names 1e-3; fut_8/16, returns, ending 1e-2);
+  - the ridge sweep stays.
+
+  The same probe capacity for every model makes comparisons cleaner, and runtime drops to about a quarter.
+- **Next:** implement the E1 options in `train.py`. Run order: E0 seed 1, then NextLat, then the others from the plan above.
