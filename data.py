@@ -107,6 +107,44 @@ def load_meta(vocab_size=4096):
     return json.loads((tok_dir(vocab_size) / "meta.json").read_text())
 
 
+def story_bounds(stream):
+    """(start, end) of every story: stream[start:end] is its tokens, stream[end] its closing EOT."""
+    b = np.flatnonzero(stream == EOT_ID)
+    return [(a + 1, z) for a, z in zip(b[:-1], b[1:])]
+
+
+def unseen_mask(split, vocab_size=4096):
+    """Per story of `split`: True if its exact token sequence never occurs as a story in fit.
+
+    About 30% of val (and 28% of tune) stories are exact copies of fit stories (report 008).
+    """
+    path = tok_dir(vocab_size) / f"{split}_unseen_mask.npy"
+    if path.exists():
+        return np.load(path)
+    key = lambda s, a, z: hashlib.blake2b(s[a:z].tobytes(), digest_size=12).digest()
+    fit = load_tokens("fit", vocab_size)
+    seen = {key(fit, a, z) for a, z in story_bounds(fit)}
+    s = load_tokens(split, vocab_size)
+    mask = np.array([key(s, a, z) not in seen for a, z in story_bounds(s)])
+    np.save(path, mask)
+    return mask
+
+
+def load_unseen(split, vocab_size=4096):
+    """Token stream of the stories of `split` that are not in fit (EOT s_1 EOT ... EOT), and its text bytes."""
+    s, mask = load_tokens(split, vocab_size), unseen_mask(split, vocab_size)
+    keep = [b for b, m in zip(story_bounds(s), mask) if m]
+    stream = np.concatenate([np.zeros(1, s.dtype)] + [s[a:z + 1] for a, z in keep])
+    meta_path = tok_dir(vocab_size) / f"{split}_unseen_meta.json"
+    if not meta_path.exists():
+        from tokenizers import Tokenizer
+        tok = Tokenizer.from_file(str(tok_dir(vocab_size) / "tokenizer.json"))
+        n_bytes = sum(len(tok.decode(s[a:z].tolist()).encode("utf-8")) for a, z in keep)
+        meta_path.write_text(json.dumps({"stories": len(keep), "tokens": int(stream.size),
+                                         "targets": int(stream.size - 1), "text_bytes": n_bytes}))
+    return stream, json.loads(meta_path.read_text())
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--vocab-size", type=int, default=4096)

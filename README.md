@@ -60,6 +60,7 @@ External claims, including those in papers and from AI reviewers, are hypotheses
   - tune = those last 20,000 stories, used for every selection;
   - val = the official validation split, scored once per selected configuration.
 - **Metric:** nats/token on val, and nats/byte (tokenizer-independent).
+- **Overlap:** about 30% of val (and 28% of tune) stories are exact copies of fit stories (report 008). The headline split is now **val unseen** (`data.load_unseen`), scored alongside full val.
 - **Reference numbers so far** (val nats/token, report 004):
   - KN-5: 2.246;
   - KN-3: 2.818;

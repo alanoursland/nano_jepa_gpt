@@ -184,3 +184,5 @@ Suspected, not tested:
   - Neither change touches the definitions of the numbers above.
 - **GPU stability:** a driver reset under sustained 350 W load lost one run. Consider a lower power limit before long E0/E2 runs.
 - **Next:** E0, the nanoGPT reference on these splits, with this tokenizer and this metric.
+
+> **Protocol note (2026-11-07, from an external review):** the spectral stage computed and saved a val score for every regularization candidate (`_val` in `runs/004/spectral*.json`), although the report says val is scored once after selection. Selection used tune only; no evidence of selection on val was found. `baselines.py` now scores val only for the candidate selected on tune.

@@ -90,7 +90,7 @@ def main():
     model = GPT(cfg).to(dev)
     opt = make_optimizer(model, args)
     rng = np.random.default_rng(args.seed)
-    step, train_s, hist = 0, 0.0, []
+    step, train_s, wall_prev, hist = 0, 0.0, 0.0, []
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=dev)
         model.load_state_dict(ck["model"])
@@ -98,12 +98,14 @@ def main():
         rng.bit_generator.state = ck["np_rng"]
         torch.set_rng_state(ck["torch_rng"].cpu())  # map_location moved it to dev
         step, train_s, hist = ck["step"], ck["train_s"], ck["hist"]
+        wall_prev = ck.get("wall_s", float("nan"))  # older checkpoints didn't record it
         print(f"resumed at step {step}", flush=True)
 
     def save_ckpt():
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "cfg": vars(cfg),
                     "np_rng": rng.bit_generator.state, "torch_rng": torch.get_rng_state(),
-                    "step": step, "train_s": train_s, "hist": hist, "args": vars(args)}, ckpt_path)
+                    "step": step, "train_s": train_s, "wall_s": wall_prev + time.perf_counter() - loop_t0,
+                    "hist": hist, "args": vars(args)}, ckpt_path)
 
     out = {"env": env_info(dev) | {"tf32_matmul": True}, "args": vars(args), "cfg": vars(cfg),
            "n_params": model.n_params(False), "n_params_non_embedding": model.n_params(True),
@@ -113,7 +115,9 @@ def main():
         torch.cuda.reset_peak_memory_stats()
     offs = np.arange(T + 1)
     last_ckpt, run_loss = time.perf_counter(), None
+    loop_t0 = time.perf_counter()
     end = min(total, args.max_steps) if args.max_steps else total
+    start_step = step
     while step < end:
         t0 = time.perf_counter()
         for g in opt.param_groups:
@@ -146,17 +150,30 @@ def main():
             save_ckpt()
             last_ckpt = time.perf_counter()
 
+    # train_s: optimizer steps only. wall_s: the whole loop, incl. monitoring evals and checkpoints
     out |= {"steps_done": step, "train_s": round(train_s, 1),
+            "wall_s": round(wall_prev + time.perf_counter() - loop_t0, 1),
+            "monitor_s": round(sum(h["eval_s"] for h in hist), 1),
             "train_tok_per_s": B * T * step / max(train_s, 1e-9), "hist": hist}
     if dev == "cuda":
         out["gpu_peak_gb_train"] = round(torch.cuda.max_memory_allocated() / 2**30, 3)
     if not args.no_final_eval:
         t0 = time.perf_counter()
         ce_t, ce_v = stream_ce(model, tune, dev), stream_ce(model, val, dev)
+        (tu, _), (vu, vu_meta) = data.load_unseen("tune", V), data.load_unseen("val", V)
+        ce_tu, ce_vu = stream_ce(model, tu, dev), stream_ce(model, vu, dev)
         out["results"] = {"tune_nats_tok": ce_t, "val_nats_tok": ce_v,
                           "val_nats_byte": per_byte(ce_v, "val", meta),
+                          # stories with no exact copy in fit (about 70% of each split; report 008)
+                          "tune_unseen_nats_tok": ce_tu, "val_unseen_nats_tok": ce_vu,
+                          "val_unseen_nats_byte": ce_vu * vu_meta["targets"] / vu_meta["text_bytes"],
                           "eval": f"every target, windows of {T} with stride {T // 2}", "eval_s": time.perf_counter() - t0}
         print(out["results"], flush=True)
+    if start_step == end and out_path.exists():  # rescoring a finished run: keep its training record
+        out = json.loads(out_path.read_text()) | {"results": out.get("results"), "rescored_env": out["env"]}
+        out_path.write_text(json.dumps(out, indent=2, default=float))
+        print("rescored", out_path)
+        return
     out["proc_peak_rss_gb"] = round(psutil.Process().memory_info().peak_wset / 2**30, 2)
     out_path.write_text(json.dumps(out, indent=2, default=float))
     print("wrote", out_path)

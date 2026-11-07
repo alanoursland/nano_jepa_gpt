@@ -97,7 +97,7 @@ Proposed design: drop the GMM. Learn the first layer by spectral analysis, then 
 - **Bars** (val nats/token):
   - B-onehot: the actual additive ceiling (new; replaces B2b's 3.336 as the bar for "supplies interactions");
   - B3 3.242: one GMM block;
-  - KN-3 2.818: count model, same 3 tokens;
+  - KN-3 2.818: count model, but on 2 preceding tokens. *Corrected 2026-11-07: the matching 3-token-context count model is KN-4, 2.457 val nats/token (`runs/004/ngram.json`).*
   - KN-5 2.246.
 - **Measured per stage:** time and peak memory for the covariance accumulation, the solve, each head fit and scoring.
 

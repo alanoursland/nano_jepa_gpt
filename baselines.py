@@ -114,15 +114,15 @@ def embedding_path(fam, k):
 def stage_spectral(args, out, meta, streams, device):
     fit, tune, val = streams["fit"], streams["tune"], streams["val"]
     C = {s: bigram_counts(streams[s], V) for s in ["fit", "tune", "val"]}
-    res, infos = {}, {}
+    res, infos, fitted = {}, {}, {}  # fitted: candidate -> (E, W, b), kept out of the results
 
     def readouts(tag, E):
         for wd in args.wd_grid:
             W, b, fi = fit_bigram_softmax(E, C["fit"], wd=wd, device=device)
-            r = {"wd": wd, **fi, "tune_nats_tok": ce_bigram(E, W, b, C["tune"], device),
-                 "_val": ce_bigram(E, W, b, C["val"], device)}
+            r = {"wd": wd, **fi, "tune_nats_tok": ce_bigram(E, W, b, C["tune"], device)}
             res[f"{tag}_wd{wd}"] = r
-            print(tag, {k: v for k, v in r.items() if k != "_val"}, flush=True)
+            fitted[f"{tag}_wd{wd}"] = (E, W, b)
+            print(tag, r, flush=True)
 
     fams = []
     for w in args.windows:
@@ -144,11 +144,12 @@ def stage_spectral(args, out, meta, streams, device):
         g = np.random.default_rng(args.seed)
         readouts("random", g.standard_normal((V, args.k)))
         fams.append("random")
-    # select on tune within each family, then report val once
+    # select on tune within each family, then score val once, for the selected candidate only
+    # (runs/004 spectral*.json predate this and hold a val score for every candidate)
     for fam in fams:
         cand = {k: v for k, v in res.items() if k.startswith(fam + "_wd")}
         best = min(cand, key=lambda k: cand[k]["tune_nats_tok"])
-        res[fam] = {"selected": best, **score(cand[best]["tune_nats_tok"], cand[best]["_val"], meta)}
+        res[fam] = {"selected": best, **score(cand[best]["tune_nats_tok"], ce_bigram(*fitted[best], C["val"], device), meta)}
     out["results"] = res
     out["spectral_info"] = infos
 

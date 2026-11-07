@@ -1,10 +1,10 @@
 # 008 — E1 design: JEPA for representation, and how to measure representation
 
 - **Date:** 2026-11-06
-- **Commit:** none. Design record; no code ran.
-- **Code:** n/a (planned: `probes.py`, a JEPA option in `train.py`)
-- **Reproduce:** n/a
-- **Environment:** n/a
+- **Commit:** working tree on top of `230df18` (uncommitted). Started as a design record; step 1 (probes on E0) has since run.
+- **Code:** `probes.py`, `data.py` (`load_unseen`); planned: the JEPA options in `train.py`
+- **Reproduce:** step 1 as run: `python probes.py --sweep-wd` at the time of the run (see the correction under Results; the protocol has changed since)
+- **Environment:** as 007 (Windows 11, torch 2.3.0 + CUDA 11.8, RTX 3080 Ti); probes in plain fp32
 
 ## Hypothesis
 
@@ -84,7 +84,7 @@ Also: effective rank per layer, and linear CKA between the two sizes. Controls:
 
 - **E0 seed 1:** a second plain run. This gives seed noise for every metric; without it no difference is interpretable.
 - **E1-NextLat:** MLP predictor of h_t (gradient flows into the model through it) + next-token embedding → h_{t+1}, with d = 1 and then 2. Smooth L1 to stop-grad h_{t+1} (after ln_f), plus KL through the frozen head. λ ∈ {0.1, 1} on tune.
-- **E1-EMA-span:** the I-JEPA-style variant. An EMA copy of the model gives target h_{t+k} (k = 8, a future summary). A small predictor maps h_t to it, with 1 − cosine loss. This costs one extra forward pass without backward, about +30% compute. The CE-only run then gets 30% more steps for matched compute.
+- **E1-EMA-span:** the I-JEPA-style variant. An EMA copy of the model gives target h_{t+k} (k = 8, a future summary). A small predictor maps h_t to it, with 1 − cosine loss. This costs one extra forward pass without backward, planned at about +30% compute; that's an estimate, not a measurement. See "Compute matching" below for how budgets are defined.
 - **E1-STP:** λ = 0.01. Nearly free, so it's included.
 - **Control, multi-token prediction:** an extra head predicts token t + 2 directly. It separates "predicting latents" from "any future-prediction auxiliary loss".
 
@@ -103,10 +103,27 @@ Each run is scored on val CE, the sampling evaluation of 007, and the step-1 pro
 
 ## Results: step 1, probe suite on E0
 
-`python probes.py` (defaults: 6,000 fit stories → 96k training positions, 3,000 val stories → 48k test positions, 16 per story, same positions for every model; `runs/008/probes.json`). Total 2 h 07 min, 95% of it in the five 4096-way future-token probes. Tested in `tests/test_probes.py`: labels on a hand-made story, the ending lexicon, the residual stream matching `forward`, CKA and effective rank.
+> **Correction (2026-11-07, from an external review; each point checked).** The step-1 numbers below were produced by a protocol with four problems. They are kept as run. The E0 baseline is being rerun under the fixed protocol before any E1 comparison.
+>
+> 1. **The test set overlapped fit.** 1,061 of the 3,000 val test stories are exact copies of fit stories (30% of val overall; see the correction in 007). Probe test stories now come from unseen val only.
+> 2. **`to_end` can be read off absolute position.** Position plus the distribution of story lengths predicts it: the trained models already reach R² 0.44 at layer 0, before any attention. `to_end` is now also scored by a ridge on one-hot position alone (`to_end_position_only`), and only the improvement over that counts.
+> 3. **The ending probe saw its answer.** Positions inside the final sentence had the label-defining words in their causal prefix, and stories cut by `--max-len` were labeled from a fragment. Now only positions before the last sentence starts are used, and only for complete stories.
+> 4. **The protocol changed under the report.**
+>    - The numbers below used per-layer weight-decay sweeps. The reproduce command for them is `python probes.py --sweep-wd` as of the fix (the default is now fixed weight decay).
+>    - `FIXED_WD` first set fut_8 to 1e-2. Both trained models picked 1e-3 at their peak layers; 1e-2 came from early layers and the untrained model. That was my error, now 1e-3.
+>
+> Also: the label prior is *not* "the shuffled-label result in expectation", as written below. A probe fitted to shuffled labels scores at or below the prior on held-out data, so the prior is the stricter baseline. It still doesn't measure probe memorization capacity, which a control task would.
+>
+> And on interpretation: higher future-token gains mean later tokens are more linearly predictable from the representation (lookahead). They don't show that the model tracks story state.
+>
+> **Second review (2026-11-07), also checked and fixed:**
+> 5. **The weight-decay split was over positions, not stories.** In `--sweep-wd` mode, positions from one story could fall on both sides of the selection split. It now holds out 20% of the training stories. The default fixed-weight-decay protocol doesn't use the split.
+> 6. **`returns` treated cut stories as complete.** "The name never appears again" can't be known when the story was cut at 512 tokens (61 of the 3,000 original test stories were). For cut stories, "not again" is now invalid; "again" stays valid.
+
+`python probes.py --sweep-wd` (protocol of this table, results in `runs/008/probes_v1_sweep.json`; defaults: 6,000 fit stories → 96k training positions, 3,000 val stories → 48k test positions, 16 per story, same positions for every model; `runs/008/probes.json`). Total 2 h 07 min, 95% of it in the five 4096-way future-token probes. Tested in `tests/test_probes.py`: labels on a hand-made story, the ending lexicon, the residual stream matching `forward`, CKA and effective rank.
 
 Changes from the plan above:
-- Label prior instead of a shuffled-label control. Probes start at the prior, so the gain over it is the shuffled-label result in expectation.
+- Label prior instead of a shuffled-label control. Probes start at the prior; see the correction above on how this relates to a shuffled-label control.
 - "Names so far" was dropped in favor of `last_name` / `next_name` / `returns`.
 - No pronoun probe.
 
@@ -167,3 +184,31 @@ Selected weight decay:
 
   The same probe capacity for every model makes comparisons cleaner, and runtime drops to about a quarter.
 - **Next:** implement the E1 options in `train.py`. Run order: E0 seed 1, then NextLat, then the others from the plan above.
+
+### Criterion, version 3 (2026-11-07, after the review; still before any E1 run; supersedes the two above)
+
+- **One protocol for both sides:** fixed weight decay (`FIXED_WD`), test stories from unseen val, the same 96k/48k positions. E0 is rescored under it before E1 is compared.
+- **Layers fixed in advance, not picked per model on val:** layer 4 of d384_l6 is primary (the E0 peak region), and the last layer (6) is secondary.
+- **Primary metrics:**
+  - fut_8 gain;
+  - to_end R² minus the position-only R².
+  
+  fut_4 and fut_16 are secondary. The name probes, `returns` and `ending` are reported only.
+- **Noise from seeds, not one pair:** 3 seeds of E0 d384_l6 and 3 seeds of any E1 arm a claim is made about, 21 min each.
+- **A claim needs:**
+  - for both primary metrics, E1 mean − E0 mean > 2 × the standard error of the difference, computed from the seed standard deviations;
+  - val-unseen CE no more than 0.02 nats/token worse.
+  
+  With 3 seeds this is a crude threshold. Any positive result is exploratory until it replicates with new seeds.
+- **The claim is limited** to "more future-predictive linear information at layer 4". It is not "tracks story state", which would need an intervention test (claim 3 in the North Star note).
+
+### Compute matching (2026-11-07, after a second review)
+
+- **The budget is the number of training tokens: one epoch of fit, 14,678 steps × 32,768 tokens.** Every E1 arm trains on exactly that, so "same data" is exact.
+- **Each arm's extra cost is measured, not estimated:**
+  - `train_s` is optimizer-step time only;
+  - `wall_s` is the whole loop, including monitoring evals and checkpoints;
+  - `monitor_s` is the monitoring share.
+  
+  All three are recorded from this change on. E0's `train_s` (2,268 s for d512, 1,260 s for d384) is training-loop time; monitoring added another 109 s (d512), which wasn't counted.
+- **Equal-compute claims need a second comparison.** If an arm costs more than 10% extra `train_s`, then before any equal-compute claim, CE-only d384_l6 is also trained with the measured extra fraction of steps. Same schedule shape; seeds as in criterion v3. Without that, the claim is "same data", not "same compute".

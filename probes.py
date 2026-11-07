@@ -2,16 +2,22 @@
 
   python probes.py --models d384_l6 d512_l8 --random-init d384_l6     # -> runs/008/probes[_tag].json
 
-Stories come from the fit split (probe training) and val (probe scoring), each run alone
+Stories come from the fit split (probe training) and from the val stories that have no
+exact copy in fit (probe scoring; data.load_unseen), each run alone
 from its leading EOT. Up to --per-story positions per story are sampled; the activation at
 position t has read tokens 0..t. Layer 0 is the token + position embedding, layer L the
 residual stream after block L. Labels, all automatic from the text (invalid -> -1):
   fut_k      token at t + k (k = 1, 2, 4, 8, 16), inside the story incl. its closing EOT
   last_name  most recent of NAMES in tokens 1..t (index len(NAMES) = none yet)
   next_name  the next NAMES mention after t (positions with one only)
-  returns    does last_name appear again after t (positions with a last_name only)
-  to_end     log(tokens left until the closing EOT)            [regression, R^2]
-  ending     last sentence has more happy than sad words (1) or fewer (0); ties invalid
+  returns    does last_name appear again after t (positions with a last_name only; in a story
+             cut by --max-len, "not again" is unresolved and invalid)
+  to_end     log(tokens left until the closing EOT)            [regression, R^2]; also
+             scored by a ridge on one-hot absolute position alone (to_end_position_only),
+             because position plus the story-length distribution already predicts it
+  ending     last sentence has more happy than sad words (1) or fewer (0); ties invalid.
+             Only positions before the last sentence starts, of stories not cut by
+             --max-len, so the prefix never contains the words that define the label
 Classification probes are softmax-linear on standardized activations (full-batch Adam,
 weight decay fixed per probe in FIXED_WD, or picked on a 20%
 split of the training positions with --sweep-wd); scored by held-out CE, its
@@ -42,7 +48,8 @@ SAD = {"sad", "cried", "cry", "hurt", "sorry", "angry", "scared", "lost", "broke
        "never", "alone", "bad", "upset", "died", "gone", "mad"}
 FUT_K = [1, 2, 4, 8, 16]
 # weight decay per probe, as selected on E0 (report 008); fixed so every model gets the same probe capacity
-FIXED_WD = {"fut_1": 1e-3, "fut_2": 1e-3, "fut_4": 1e-3, "fut_8": 1e-2, "fut_16": 1e-2,
+# (fut_8: 1e-3 was picked at the peak layer of both trained models; 1e-2 only in early layers)
+FIXED_WD = {"fut_1": 1e-3, "fut_2": 1e-3, "fut_4": 1e-3, "fut_8": 1e-3, "fut_16": 1e-2,
             "last_name": 1e-3, "next_name": 1e-3, "returns": 1e-2, "ending": 1e-2}
 
 
@@ -67,7 +74,15 @@ def ending_label(text):
     return 1 if h > s else 0 if s > h else -1
 
 
-def labels(s, pos, name_ids, ending):
+def last_sentence_start(s, punct_ids):
+    """Index of the first token of the story's last sentence (s[0] = EOT, s[-1] = EOT)."""
+    ends = np.flatnonzero(np.isin(s[1:-1], punct_ids)) + 1
+    if len(ends) and ends[-1] >= len(s) - 3:  # the story ends with its own punctuation (+ quote)
+        ends = ends[:-1]
+    return int(ends[-1]) + 1 if len(ends) else 1
+
+
+def labels(s, pos, name_ids, ending, punct_ids):
     """Labels for positions pos of one story s (s[0] = EOT; s ends with EOT unless cut)."""
     n, N = len(s), len(name_ids)
     nm = np.full(n, -1)
@@ -91,9 +106,11 @@ def labels(s, pos, name_ids, ending):
     out = {f"fut_{k}": np.array([s[t + k] if t + k < n else -1 for t in pos]) for k in FUT_K}
     out["last_name"] = last[pos]
     out["next_name"] = nxt[pos]
-    out["returns"] = again[pos]
+    out["returns"] = again[pos] if closed else np.where(again[pos] == 1, 1, -1)  # cut story: "never again" is unknown
     out["to_end"] = np.log(n - 1 - pos) if closed else np.full(len(pos), np.nan)
-    out["ending"] = np.full(len(pos), ending)
+    out["ending"] = np.where(pos < last_sentence_start(s, punct_ids), ending, -1) if closed else np.full(len(pos), -1)
+    out["position"] = pos  # not probes: the input of the position-only baseline,
+    out["story"] = np.zeros(len(pos), dtype=np.int64)  # and the story id (set in collect)
     return out
 
 
@@ -108,7 +125,7 @@ def residuals(model, idx):
     return out
 
 
-def collect(model, sts, per_story, dev, rng, name_ids, decode, batch=64):
+def collect(model, sts, per_story, dev, rng, name_ids, punct_ids, decode, batch=64):
     """Activations (layers, N, d) at sampled positions, plus label arrays."""
     acts, labs = [], {}
     model.eval()
@@ -124,21 +141,23 @@ def collect(model, sts, per_story, dev, rng, name_ids, decode, batch=64):
             pos = np.sort(rng.choice(np.arange(1, len(s) - 1), min(per_story, len(s) - 2), replace=False))
             rows += [i] * len(pos)
             cols += pos.tolist()
-            for k, v in labels(s, pos, name_ids, ending_label(decode(s))).items():
+            lab = labels(s, pos, name_ids, ending_label(decode(s)), punct_ids)
+            lab["story"] += a + i
+            for k, v in lab.items():
                 labs.setdefault(k, []).append(v)
         r, c = torch.tensor(rows, device=dev), torch.tensor(cols, device=dev)
         acts.append(torch.stack([h[r, c] for h in R]).float().cpu())
     return torch.cat(acts, 1), {k: np.concatenate(v) for k, v in labs.items()}
 
 
-def fit_softmax(Xtr, ytr, Xte, yte, C, dev, wds=(1e-3, 1e-2, 1e-1, 1.0), steps=300, lr=1e-2):
-    """Softmax-linear probe; wd picked on a 20% split of train. Returns held-out metrics."""
+def fit_softmax(Xtr, ytr, Xte, yte, C, dev, groups, wds=(1e-3, 1e-2, 1e-1, 1.0), steps=300, lr=1e-2):
+    """Softmax-linear probe; wd picked on 20% of the training *stories* (groups). Held-out metrics."""
     mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-6
     Xtr, Xte = ((Xtr - mu) / sd).to(dev), ((Xte - mu) / sd).to(dev)
     ytr, yte = torch.from_numpy(ytr).to(dev), torch.from_numpy(yte).to(dev)
-    g = torch.Generator().manual_seed(0)
-    perm = torch.randperm(len(Xtr), generator=g).to(dev)
-    va, tr = perm[: len(perm) // 5], perm[len(perm) // 5:]
+    held = np.random.default_rng(0).permutation(np.unique(groups))[: len(np.unique(groups)) // 5]
+    in_va = torch.from_numpy(np.isin(groups, held)).to(dev)
+    va, tr = torch.nonzero(in_va)[:, 0], torch.nonzero(~in_va)[:, 0]
 
     def train(X, y, wd):
         W = torch.zeros(X.shape[1], C, device=dev, requires_grad=True)
@@ -195,8 +214,8 @@ def linear_cka(X, Y):
     return float((X.T @ Y).norm() ** 2 / ((X.T @ X).norm() * (Y.T @ Y).norm()))
 
 
-def load(name, dev, random_init=False):
-    ck = torch.load(ROOT / "runs" / "007" / f"{name}.pt", map_location=dev)
+def load(name, dev, ckpt_dir, random_init=False):
+    ck = torch.load(ckpt_dir / f"{name}.pt", map_location=dev)
     torch.manual_seed(0)
     m = GPT(GPTConfig(**ck["cfg"])).to(dev)
     if not random_init:
@@ -209,7 +228,8 @@ def main():
     ap.add_argument("--models", nargs="*", default=["d384_l6", "d512_l8"])
     ap.add_argument("--random-init", nargs="*", default=["d384_l6"], help="shapes to probe untrained")
     ap.add_argument("--n-train", type=int, default=6000, help="fit stories")
-    ap.add_argument("--n-test", type=int, default=3000, help="val stories")
+    ap.add_argument("--n-test", type=int, default=3000, help="val stories not in fit")
+    ap.add_argument("--ckpt-dir", default=str(ROOT / "runs" / "007"))
     ap.add_argument("--per-story", type=int, default=16)
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--seed", type=int, default=0)
@@ -224,19 +244,29 @@ def main():
     name_ids = [bpe.token_to_id("Ġ" + n) for n in NAMES]
     assert all(i is not None for i in name_ids), "every name must be one token"
     decode = lambda ids: bpe.decode([int(t) for t in ids if t != data.EOT_ID])
+    punct_ids = np.array([i for i in range(V) if re.search(r"[.!?]", bpe.decode([i]))])
     t_start = time.perf_counter()
     tr_st = stories(data.load_tokens("fit", V), args.n_train, args.max_len)
-    te_st = stories(data.load_tokens("val", V), args.n_test, args.max_len)
+    te_st = stories(data.load_unseen("val", V)[0], args.n_test, args.max_len)
     systems = [(m, False) for m in args.models] + [(m, True) for m in args.random_init]
     out = {"env": env_info(dev), "args": vars(args), "names": NAMES, "results": {}}
+    path = ROOT / "runs" / "008" / f"probes{'_' + args.tag if args.tag else ''}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     acts = {}
     for name, rnd in systems:
         key = f"{name}{'_random' if rnd else ''}"
-        model = load(name, dev, rnd)
+        model = load(name, dev, Path(args.ckpt_dir), rnd)
         t0 = time.perf_counter()
         # same seed for every system: identical positions, so CKA compares like with like
-        Xtr, ltr = collect(model, tr_st, args.per_story, dev, np.random.default_rng(args.seed), name_ids, decode)
-        Xte, lte = collect(model, te_st, args.per_story, dev, np.random.default_rng(args.seed + 1), name_ids, decode)
+        Xtr, ltr = collect(model, tr_st, args.per_story, dev, np.random.default_rng(args.seed), name_ids, punct_ids, decode)
+        Xte, lte = collect(model, te_st, args.per_story, dev, np.random.default_rng(args.seed + 1), name_ids, punct_ids, decode)
+        ptr, pte = ltr.pop("position"), lte.pop("position")
+        gtr, _ = ltr.pop("story"), lte.pop("story")
+        if "to_end_position_only" not in out:  # same positions for every system: compute once
+            onehot = lambda q: F.one_hot(torch.from_numpy(q.astype(np.int64)), args.max_len).float()
+            mtr, mte = ~np.isnan(ltr["to_end"]), ~np.isnan(lte["to_end"])
+            out["to_end_position_only"] = fit_ridge(onehot(ptr[mtr]), ltr["to_end"][mtr], onehot(pte[mte]), lte["to_end"][mte])
+            print("to_end, position only:", out["to_end_position_only"], flush=True)
         print(f"{key}: activations {tuple(Xtr.shape)} / {tuple(Xte.shape)} in {time.perf_counter() - t0:.0f}s", flush=True)
         acts[key] = Xte
         res = {}
@@ -250,12 +280,13 @@ def main():
                     C = V if k.startswith("fut_") else len(NAMES) + 1 if k == "last_name" else len(NAMES) if k == "next_name" else 2
                     wds = {} if args.sweep_wd else {"wds": (FIXED_WD[k],)}
                     r[k] = fit_softmax(Xtr[layer][mtr], ltr[k][mtr].astype(np.int64),
-                                       Xte[layer][mte], lte[k][mte].astype(np.int64), C, dev, **wds)
+                                       Xte[layer][mte], lte[k][mte].astype(np.int64), C, dev, gtr[mtr], **wds)
             res[layer] = r
             print(f"  L{layer} " + " ".join(f"{k}={v['gain']:.3f}" if "gain" in v else f"{k}={v['r2']:.3f}"
                                            for k, v in r.items() if isinstance(v, dict))
                   + f" erank={r['eff_rank']:.1f}", flush=True)
         out["results"][key] = res
+        path.write_text(json.dumps(out, indent=1, default=float))  # partial results survive a crash
         out["label_counts_test"] = {k: int((~np.isnan(v)).sum() if k == "to_end" else (v >= 0).sum()) for k, v in lte.items()}
         del model
     trained = [m for m, rnd in systems if not rnd]
@@ -263,9 +294,6 @@ def main():
         a, b = acts[trained[0]], acts[trained[1]]
         out["cka"] = {"pair": trained[:2], "matrix": [[linear_cka(a[i], b[j]) for j in range(b.shape[0])] for i in range(a.shape[0])]}
     out["total_s"] = time.perf_counter() - t_start
-    d = ROOT / "runs" / "008"
-    d.mkdir(parents=True, exist_ok=True)
-    path = d / f"probes{'_' + args.tag if args.tag else ''}.json"
     path.write_text(json.dumps(out, indent=1, default=float))
     print("wrote", path)
 

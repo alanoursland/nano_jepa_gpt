@@ -3,7 +3,8 @@
   python sample_eval.py --models d512_l8 d384_l6 --kn     # samples + metrics -> runs/007/samples[_tag].json(l)
   python sample_eval.py --score-votes runs/007/blind/votes.txt
 
-Prompts are the first --prompt-tokens tokens of randomly chosen val stories; the rest of each
+Prompts are the first --prompt-tokens tokens of randomly chosen val stories that have no exact
+copy in fit (--prompt-split val reproduces report 007, which drew from all of val); the rest of each
 story is the "real" system, scored like any sample. Every system continues every prompt once,
 until EOT or --max-len total tokens. Per system:
   novelty_n    fraction of the continuation's token n-grams that never occur in fit
@@ -142,21 +143,30 @@ def sample_kn(fit, prompts, temps, max_len, seed, order=5):
 
 @torch.no_grad()
 def judge_nll(judge, prompt_texts, cont_texts, dev):
-    """Per-sample judge NLL (nats) of cont given '<eos>' + prompt, and cont bytes."""
+    """Per sample: judge NLL (nats) of the continuation given '<eos>' + prompt, and its bytes.
+
+    prompt + continuation is tokenized as one string (separate tokenization made 92 of 1,700
+    sequences in report 007 differ from the joint one). Scored are the tokens that start at or
+    after the prompt's end; bytes are those of the text those tokens cover, so a token that
+    straddles the boundary or text cut at the judge's context limit isn't counted.
+    """
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(JUDGES[judge])
     m = AutoModelForCausalLM.from_pretrained(JUDGES[judge]).to(dev).eval()
     max_ctx = getattr(m.config, "max_position_embeddings", None) or m.config.n_positions
-    nll = []
+    nll, nbytes = [], []
     for p, c in zip(prompt_texts, cont_texts):
-        a = [tok.eos_token_id] + tok(p).input_ids
-        b = tok(c).input_ids
-        ids = torch.tensor([(a + b)[:max_ctx]], device=dev)
-        lp = F.log_softmax(m(ids).logits[0, :-1].float(), -1)
-        tgt = ids[0, 1:]
-        nll.append(-lp[torch.arange(len(tgt)), tgt][len(a) - 1:].sum().item())
+        text = p + c
+        enc = tok(text, return_offsets_mapping=True)
+        ids, offs = [tok.eos_token_id] + enc.input_ids[:max_ctx - 1], enc.offset_mapping[:max_ctx - 1]
+        lp = F.log_softmax(m(torch.tensor([ids], device=dev)).logits[0, :-1].float(), -1)
+        tgt = torch.tensor(ids[1:], device=dev)
+        tok_nll = -lp[torch.arange(len(tgt)), tgt]
+        keep = [i for i, (a, _) in enumerate(offs) if a >= len(p)]
+        nll.append(tok_nll[keep].sum().item() if keep else 0.0)
+        nbytes.append(len(text[offs[keep[0]][0]:offs[keep[-1]][1]].encode("utf-8")) if keep else 0)
     del m
-    return nll
+    return nll, nbytes
 
 
 def write_blind(n_pairs, systems, samples, prompts, decode, seed):
@@ -206,6 +216,8 @@ def main():
     ap.add_argument("--kn", action="store_true", help="also sample KN-5 (counts take ~3 min, 14 GB)")
     ap.add_argument("--kn-temps", type=float, nargs="+", default=[0.7, 1.0])
     ap.add_argument("--n-prompts", type=int, default=100)
+    ap.add_argument("--prompt-split", choices=["val_unseen", "val"], default="val_unseen",
+                    help="val reproduces report 007")
     ap.add_argument("--prompt-tokens", type=int, default=12)
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--novelty-n", type=int, nargs="+", default=[4, 8, 16])
@@ -224,7 +236,9 @@ def main():
     decode = lambda ids: bpe.decode([int(t) for t in ids if t != data.EOT_ID])
     torch.backends.cuda.matmul.allow_tf32 = True
     t_start = time.perf_counter()
-    fit, val = data.load_tokens("fit", V), data.load_tokens("val", V)
+    fit = data.load_tokens("fit", V)
+    # report 007 used all of val; 34 of its 100 prompts' stories are exact copies of fit stories
+    val = data.load_unseen("val", V)[0] if args.prompt_split == "val_unseen" else data.load_tokens("val", V)
     prompts = pick_prompts(val, args.n_prompts, args.prompt_tokens, args.seed)
     samples = {"real": [(c, True) for _, c in prompts]}
     steps = {}
@@ -242,17 +256,17 @@ def main():
     p_text = [decode(p[1:]) for p, _ in prompts]
     c_text = {s: [decode(c) for c, _ in v] for s, v in samples.items()}
     names = list(samples)
-    judged = {}
+    judged, judged_bytes = {}, {}
     for j in args.judges:
         t0 = time.perf_counter()
-        flat = judge_nll(j, p_text * len(names), [t for s in names for t in c_text[s]], args.device)
+        flat, fb = judge_nll(j, p_text * len(names), [t for s in names for t in c_text[s]], args.device)
         judged[j] = {s: flat[k * len(prompts):(k + 1) * len(prompts)] for k, s in enumerate(names)}
+        judged_bytes[j] = {s: fb[k * len(prompts):(k + 1) * len(prompts)] for k, s in enumerate(names)}
         print(f"judge {j} {time.perf_counter() - t0:.0f}s", flush=True)
 
     table, rows = {}, []
     for s in names:
         conts = [c[:-1] if fin else c for c, fin in samples[s]]  # drop the EOT
-        nbytes = [len(t.encode("utf-8")) for t in c_text[s]]
         r = {"finished": float(np.mean([f for _, f in samples[s]])), "mean_tokens": float(np.mean([len(c) for c in conts]))}
         for n in args.novelty_n:
             g = [cont_grams(p, c, n) for (p, _), c in zip(prompts, conts)]
@@ -261,7 +275,7 @@ def main():
         r |= {f"distinct_{n}": distinct(conts, n) for n in (1, 2, 4)}
         r["rep_4"] = float(np.mean([rep(c) for c in conts]))
         for j in args.judges:
-            r[f"judge_{j}_nats_byte"] = sum(judged[j][s]) / max(1, sum(nbytes))
+            r[f"judge_{j}_nats_byte"] = sum(judged[j][s]) / max(1, sum(judged_bytes[j][s]))
         table[s] = r
         for k, ((c, fin), t) in enumerate(zip(samples[s], c_text[s])):
             rows.append({"system": s, "prompt": k, "finished": fin, "tokens": c.tolist(), "text": t,

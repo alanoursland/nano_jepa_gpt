@@ -84,14 +84,14 @@ GPU at 67 °C and 262 W at the end of the pilot.
 | reference: KN-5, val | 2.246 | 0.571 |
 | reference: best statistical construction (004 B3), val | 3.242 | 0.824 |
 
-- Training took 2,268 s (37.8 min) at 212k tokens/s. Peak GPU memory 6.8 GB, peak RSS 1.8 GB. Final scoring (tune + val) took 35 s.
+- Training-loop time 2,268 s (37.8 min) at 212k tokens/s. That's optimizer steps only; the monitoring evals added another 109 s, and checkpointing wasn't timed. Peak GPU memory 6.8 GB, peak RSS 1.8 GB. Final scoring (tune + val) took 35 s.
 - Tune-prefix CE every 2,000 steps: 2.325 (step 500), 1.634, 1.503, 1.424, 1.366, 1.319, 1.283, 1.264 (end). It was still falling at the end of the cosine schedule.
 - Val is 0.04 nats worse than tune. Tune is held-out train stories; val is the official validation split. A small distribution difference between HF train and validation is suspected but not checked.
 
 **d384_l6, one full epoch** (`runs/007/d384_l6.json`):
 - Stopped by request at step ~9,500, resumed from the step-6,750 checkpoint. Batches after the resume repeat the same random draws as the lost steps (the numpy RNG state is checkpointed), so the run is the same schedule; GPU nondeterminism aside, it matches an uninterrupted run.
 - Resume first failed: `torch.load(map_location="cuda")` moved the saved CPU RNG state to the GPU. Fixed in `train.py`.
-- tune 1.329, **val 1.366 nats/token (0.347 nats/byte)**. Train time 1,260 s at 382k tokens/s.
+- tune 1.329, **val 1.366 nats/token (0.347 nats/byte)**. Training-loop time 1,260 s at 382k tokens/s (excludes monitoring and checkpointing).
 
 | model | params | val nats/token | val nats/byte | train time |
 |---|---|---|---|---|
@@ -132,6 +132,24 @@ Reading samples (two prompts, in `samples.jsonl`):
 - **GPT at 1.3:** word salad ("a cozinessy voice", "Wor torn wind blew a few outside over").
 - **KN-5 at 1.0:** locally fluent for a few words; names, speakers and threads change every sentence. No story.
 - **real:** coherent throughout. Clearly better than any sample read.
+
+> **Correction (2026-11-07, from an external review; checked in report 008): val overlaps fit.**
+>
+> - 6,601 of 21,990 val stories (30.0%, 33.0% of targets) are exact token-for-token copies of fit stories. Tune has 28%, and fit itself is 15% exact duplicates (2.10M stories, 1.78M unique).
+> - 1,061 of the 3,000 probe test stories in 008, and 34 of the 100 sampling prompts above, are such copies.
+>
+> Scores on the stories with no exact copy in fit (`data.load_unseen`, 15,389 val stories, 3.27M targets; `runs/007/*.json` `val_unseen_*`, KN-5 from a one-off script):
+>
+> | model | val, as reported | val unseen | val, duplicated stories only |
+> |---|---|---|---|
+> | d512_l8 | 1.257 | **1.281** (0.324 nats/byte) | 1.210 |
+> | d384_l6 | 1.366 | **1.386** (0.351 nats/byte) | 1.327 |
+> | KN-5 | 2.246 | **2.465** (0.624 nats/byte) | 1.801 |
+>
+> - KN-5 gains 0.66 nats on duplicated stories; the GPTs gain only 0.06–0.07. On unseen stories the GPT lead over KN-5 *grows*, from 0.99 to 1.18 nats/token (d512_l8). Point 1 below stands, with these numbers.
+> - Point 6 ("the models don't copy") went beyond its evidence. Aggregate n-gram novelty can't exclude occasional long copies, and the "real" reference included duplicated stories, which lowers its novelty. The small duplicate/unseen gap is indirect evidence of little verbatim memorization. No per-sample copy check was run.
+> - **Judge scoring (second review):** prompt and continuation were tokenized separately, which changed the judge's tokens in 92 of 1,700 samples. Inputs past the judge's context would also have been divided by the full byte count; none of the saved samples was that long. Rescored with joint tokenization (`runs/007/samples_rejudged.json`), every judge score moves by −0.0005 to −0.0033 nats/byte, the same direction for all systems. No conclusion changes.
+> - From now on: unseen val is the headline split, and sampling prompts come from unseen val stories (`sample_eval.py --prompt-split val` reproduces the table above).
 
 ## Diagnosis
 
