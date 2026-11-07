@@ -92,3 +92,32 @@ class NGram:
             interp = np.maximum(c - D, 0.0) / ch_safe + D * nt / ch_safe * lower
             p = np.where(hit, interp, lower)
         return np.log(p)
+
+    def kn_next_logprob(self, ctx):
+        """log P(w | ctx) for every w under interpolated KN; ctx is (B, order-1), returns (B, V).
+
+        Same formula as logprob_kn. Each context's counts are a contiguous key range
+        [h*V, (h+1)*V), so they are read with two searchsorteds instead of B*V lookups.
+        """
+        V, order = self.V, self.order
+        ctx = np.asarray(ctx, dtype=np.int64)
+        B = len(ctx)
+        p = None
+        for n in range(1, order + 1):
+            lev = self.raw[n] if n == order else self.cont[n]
+            D = self.D_raw[n] if n == order else self.D_cont[n]
+            h = np.zeros(B, dtype=np.int64)
+            for i in range(order - n, order - 1):
+                h = h * V + ctx[:, i]
+            lo, hi = np.searchsorted(lev.keys, h * V), np.searchsorted(lev.keys, (h + 1) * V)
+            rows = np.repeat(np.arange(B), hi - lo)
+            at = np.arange(rows.size) - np.repeat(np.cumsum(hi - lo) - (hi - lo), hi - lo) + np.repeat(lo, hi - lo)
+            c = np.zeros((B, V))
+            c[rows, lev.keys[at] - h[rows] * V] = lev.counts[at]
+            ch, hit = lookup(lev.ctx_keys, lev.ctx_total, h)
+            nt, _ = lookup(lev.ctx_keys, lev.ctx_types, h)
+            lower = np.full((B, V), 1.0 / V) if p is None else p
+            ch_safe = np.where(hit, ch, 1.0)[:, None]
+            interp = np.maximum(c - D, 0.0) / ch_safe + D * nt[:, None] / ch_safe * lower
+            p = np.where(hit[:, None], interp, lower)
+        return np.log(p)

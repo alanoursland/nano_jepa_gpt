@@ -34,3 +34,15 @@ def test_kn_unseen_context_normalizes():
     lm = NGram(s, V, 3)
     p = np.exp([lm.logprob_kn(t)[-1] for t in all_next((0, 6, 5), V)])
     assert abs(p.sum() - 1) < 1e-9
+
+
+def test_kn_next_logprob_matches_stream_scoring():
+    V, order = 7, 3
+    lm = NGram(corpus(V), V, order)
+    test = corpus(V, L=200, seed=1)
+    ref = lm.logprob_kn(test)  # targets test[1:], context = previous order-1 tokens (EOT-padded)
+    padded = np.concatenate([np.zeros(order - 1, np.uint16), test])
+    ctx = np.stack([padded[t:t + order - 1] for t in range(1, len(test))])
+    lp = lm.kn_next_logprob(ctx)
+    assert np.allclose(np.exp(lp).sum(1), 1, atol=1e-12)
+    assert np.allclose(lp[np.arange(len(ctx)), test[1:]], ref, atol=1e-12)

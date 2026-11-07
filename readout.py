@@ -85,15 +85,40 @@ class WindowFeatures(nn.Module):
         return torch.cat([x, self.gmm(x)], dim=1)
 
 
+class SlotIds(nn.Module):
+    """Pass-through 'features' for the one-hot additive model: the head indexes token ids."""
+
+    def __init__(self, c):
+        super().__init__()
+        self.c = c
+
+    def forward(self, ids):
+        return ids
+
+
+class AdditiveHead(nn.Module):
+    """logits = b + sum_j W_j[s_{t-j}]. This is Linear(c*V, V) on concatenated one-hot slots
+    (the k = V limit of a window readout), computed by row lookup."""
+
+    def __init__(self, c, V):
+        super().__init__()
+        self.W = nn.Parameter(torch.zeros(c, V, V))
+        self.bias = nn.Parameter(torch.zeros(V))
+
+    def forward(self, ids):
+        return self.bias + sum(self.W[j][ids[:, j]] for j in range(self.W.shape[0]))
+
+
 def fit_window_readout(feats, fit_stream, V, steps, batch, lr, wd, seed, device="cuda",
-                       eval_fn=None, eval_every=0):
+                       eval_fn=None, eval_every=0, head=None):
     c = feats.c
     padded = pad_stream(fit_stream, c)
     n_targets = len(fit_stream) - 1
     rng = np.random.default_rng(seed)
     torch.manual_seed(seed)
-    head = nn.Linear(feats.dim, V).to(device)
-    nn.init.zeros_(head.weight)
+    if head is None:
+        head = nn.Linear(feats.dim, V).to(device)
+        nn.init.zeros_(head.weight)
     with torch.no_grad():
         uni = np.bincount(fit_stream[1:].astype(np.int64), minlength=V) + 1.0
         head.bias.copy_(torch.as_tensor(np.log(uni / uni.sum()), dtype=torch.float32))

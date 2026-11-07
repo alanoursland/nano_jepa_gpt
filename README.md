@@ -1,129 +1,114 @@
 # nano_jepa_gpt
 
-**Can a nanoGPT-sized language model be built from data statistics instead of trained by backprop?**
+**Build a small language model from scratch, on one consumer GPU, that writes text with interesting behavior. Then find out what JEPA-style training adds at this scale.**
 
-This project tries to *compile* a small transformer (d_model = 256, 4 layers) layer by layer, using only closed-form linear algebra: eigendecomposition, CCA/SVD, explicit EM, and ridge regression. It then asks two questions:
+Three goals, in order of priority:
 
-1. How good is the compiled model with **zero** gradient steps?
-2. As an initialization, does it make ordinary SGD converge faster than random init, once the compile cost is counted?
+1. **A small LLM that works.** Trained from scratch on TinyStories, it should write coherent stories that are not trivial to predict. It won't be a frontier model.
+2. **JEPA at small scale.** Add a JEPA-style latent-prediction objective to the same model, at the same compute, and measure what changes.
+3. **Research track.** Use the trained models to test ideas from the distance/EM view of neural networks (Oursland's papers below). The long-range, frontier goal is to *construct* networks algorithmically instead of training them. Partial steps are testable now: statistical initialization, interpreting trained layers as mixtures. Building a whole network without SGD isn't. See [`notes/compiler-design.md`](notes/compiler-design.md).
 
-Two lines of theory meet here:
+The project originally put goal 3 at its center: a layer-by-layer "statistical compiler" designed with Gemini. Reports 001–005 tested pieces of it, and Gemini later said the multi-layer design had been improvised. [Report 006](reports/006-project-reframing.md) records the change of direction.
 
-| Source | What it actually gives us |
+---
+
+## What "interesting behavior" means here
+
+It's subjective, so it isn't defined in advance. Two necessary conditions are:
+- **Coherent:** "The man sat house on the big red dog" fails.
+- **Not trivial to predict:** a model that always tells the same story fails.
+
+The two pull against each other, and sampling temperature trades one for the other. So a model is judged by its **frontier**: how much unpredictability it reaches at a given level of coherence. Each model is sampled from fixed prompts at several temperatures (about 0.6–1.2) and measured on:
+
+| side | measure |
 |---|---|
-| Balestriero & LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs* ([arXiv:2610.39302](https://arxiv.org/abs/2610.39302)) | **The target coordinate system.** Under a spectral JEPA (squared-error prediction + whitening), the optimal k-dim embedding is Φ(z) = (v₁(z),…,v_k(z)) / √p(z). Here vᵢ are the top non-trivial eigenvectors of K = D^{-1/2} Π D^{-1/2}, and Π is the positive-pair distribution over world states (Prop. 1). The trivial eigenvector v₀ = D^{1/2}𝟙 is excluded. *Good views* are independent observations of one world state, such as two captions of one image. Next-token prediction is a *bad-view* JEPA: its positives are a prefix and its continuation in one document. |
-| Oursland, *Interpreting Neural Networks through Mahalanobis Distance* ([arXiv:2410.19352](https://arxiv.org/abs/2410.19352)) | **What a linear layer + activation means.** A linear unit with \|·\| activation can be read as a 1-D Mahalanobis distance to a prototype: W = Λ^{-1/2}Vᵀ, b = −Λ^{-1/2}Vᵀμ. |
-| Oursland, *Neural Networks Learn Distance Metrics* ([arXiv:2502.02103](https://arxiv.org/abs/2502.02103)) | Empirical support for distance-based (low = close) representations, and **OffsetL2**, a layer built directly from the Mahalanobis equation. |
-| Oursland, *Gradient Descent as Implicit EM in Distance-Based Neural Models* ([arXiv:2512.24780](https://arxiv.org/abs/2512.24780)) | **Why softmax over distances is EM.** For any log-sum-exp objective over distances, ∂L/∂d_j = −r_j, the posterior responsibility. Attention is the query-conditioned case, and cross-entropy is the label-clamped case. |
-| Oursland, *Deriving Decoder-Free Sparse Autoencoders from First Principles* ([arXiv:2601.06478](https://arxiv.org/abs/2601.06478)) | **Why LSE models collapse, and how to stop it.** LSE alone collapses, just as a GMM would without its log-determinant term. InfoMax-style variance and decorrelation terms provide the missing volume control. |
+| unpredictable | distinct n-grams and similarity between stories from the same prompt; **novelty**, the fraction of generated 8-grams absent from the fit split (TinyStories is formulaic, so this catches template recombination); repetition within a story |
+| coherent | perplexity of the samples under an independent, stronger judge model (fluency); story-level consistency of characters, objects and events, optionally graded by an LLM judge as in the TinyStories paper |
+| the final call | **blind pairwise reading:** two stories, one per model, same prompt and temperature, model hidden; pick the more interesting. 20–30 pairs per comparison |
 
-The bet: the JEPA theory says *where* the representation should live. The distance/EM theory says *what each weight inside a layer means statistically*. Together they *motivate an experiment*: setting every weight without SGD. They don't establish that independently fitted layers compose into useful deep computation; that is what we are testing.
+Held-out cross-entropy (nats/token on the official validation split) is still reported for every model, since it is the most reliable single number. KN-5 samples serve as a reference: its cross-entropy is decent, but it can't see past 4 tokens, so it should be locally fluent and globally aimless. If the metrics can't tell it apart from a GPT, the metrics are wrong.
 
-### What the theory does *not* yet license
-
-These are hypotheses for this repo to test. They are not consequences of the papers:
-
-- **"Replace gradient descent with explicit EM."** 2512.24780 shows that gradient descent *performs* implicit EM on LSE objectives. It does not show that greedy, layer-wise explicit EM reaches a solution as good as end-to-end training. Whether it does is experiment E1.
-- **"Token embeddings are Platonic."** Theorem 1 of 2610.39302 is about embeddings of *world states* learned from good views. A token co-occurrence graph built inside single sentences is a same-document kernel, the kind the paper calls bad views. We haven't derived that it is *the* paper's next-token kernel. A good-view kernel needs genuinely multi-view data (Flickr30k / COCO, 5 captions per image), and even then a token-level graph is our extrapolation.
-- **"A variance clamp is the volume control of 2601.06478."** A variance floor is a crude stand-in. The paper's mechanism is a variance + decorrelation (InfoMax) term. Three separate things are needed:
-  - the log-det term, which makes Gaussian density comparisons correct but does **not** prevent singular covariances or redundant components;
-  - a variance constraint or prior, against singularities;
-  - decorrelation, against redundancy.
-
----
-
-## The four-stage compiler
-
-### Stage 1: token embeddings from a spectral graph
-
-- Build a sparse token-pair matrix A and normalize: K = D^{-1/2} A D^{-1/2}.
-- **Good-view kernel (main):** on Flickr30k/COCO, A[u,v] = Σ_scenes Σ_{i≠j} count_u(caption_i)·count_v(caption_j). Tokens are linked when they appear in *different* captions of the *same* image.
-- **Bad-view kernel (control):** within-caption window co-occurrence **on the same caption corpus**. Comparing TinyStories to Flickr30k would change domain, size and pairing all at once, so the kernel comparison must hold the corpus fixed. Within-document co-occurrence on TinyStories is still used for the TinyStories LM experiments, where no views exist.
-- Take the top eigenvectors (`torch.linalg.eigh` for vocab ≲ 10k, `scipy.sparse.linalg.eigsh` / `torch.lobpcg` above that) and scale each row by 1/√p(token) per Prop. 1. Do **not** row-normalize: that destroys both the eigen-structure and the whitening.
-- **p must be the degree measure of the graph actually decomposed.** Smoothing token frequencies independently of the eigenvectors breaks the whitening. Smooth the *graph*, then recompute degrees.
-- **Trivial directions:** find connected components explicitly. Either restrict to the giant component (out-of-component tokens get a fallback embedding) or drop *all* component-indicator eigenvectors. A global background/teleport term also connects the graph, but it changes the graph's meaning, and it must be applied implicitly (rank-1 term in the matvec) to keep the graph sparse.
-- Verify ‖E_p[eeᵀ] − I‖ numerically every time.
-
-### Stage 2: attention as a conditional mixture
-
-Attention weights are query-conditioned responsibilities r_{t,j} = softmax_j(−‖q_t − k_j‖²) (2512.24780). To set W_Q, W_K without SGD:
-
-- Collect (query-side state, key-side state) pairs, compute **actual CCA**, and set W_Q = Σ_XX^{-1/2} U_k and W_K = Σ_YY^{-1/2} V_k. The distance is then measured in the whitened shared subspace.
-- The pairing defines the metric. Fitting it on (x_t, x_{t−1}) pairs doesn't restrict inference to the previous token, since attention still ranges over the whole context. But nothing in that fit is aimed at routing *useful* information. Report 002 showed context-correlation CCA gives no gain even with sharp attention.
-- **There is no ridge solution for W_Q, W_K**: attention is nonlinear in them. Target-aware options, roughly in order of how closed-form they are:
-  - (a) build target responsibilities over past positions, e.g. r*_{t,j} ∝ how much x_j reduces the ridge error on the residual at t, then fit the metric so the attention weights match r*. That is metric learning, solved iteratively.
-  - (b) CCA between x_t and the *future-shifted residual*, as a cheap heuristic.
-  - (c) a few gradient steps on W_Q, W_K alone, with everything else fixed, reported as such.
-- W_V / W_O: fit by ridge regression from attended values to the target residual, not the identity.
-- Use the same normalization in fit and forward (RMSNorm before each sublayer), or activations drift layer to layer.
-
-### Stage 3: MLP as Mahalanobis mixture prototypes
-
-The K = 4·d_model hidden units are read as prototypes.
-
-- Run explicit EM (diagonal Gaussians, mini-batched, K-means++ init) on the activations entering the MLP.
-- **The forward pass must compute the same quantity as the E-step.** Diagonal Gaussian log-likelihoods, *including the log-det term*, are linear in [z, z²]. So they can be written exactly into a Linear layer on squared + raw features, or into an OffsetL2 layer. The alternative is the \|Wz + b\| 1-D distance of 2410.19352, but then EM must fit 1-D projections, not full Gaussians. Pick one model and use it in both places.
-- Include the log-det term (correct normalization) and mixing weights π_k, with no extra temperature, or the E-step is not a GMM posterior. Add a variance prior/floor against singularities and decorrelation against redundant components (2601.06478). Monitor dead and duplicate prototypes.
-- Accumulate M-step sufficient statistics (Σr, Σrz, Σrz²) in minibatches. Never materialize (N, K, D).
-- **Gate:** before any performance number is interpreted, a test asserts that the deployed forward pass and the E-step produce identical responsibilities.
-- W_out: ridge regression from responsibilities H to the target residual: W_out = (HᵀH + λI)^{-1} HᵀY.
-
-### Stage 4: the output head
-
-Regressing to the *next token's embedding* and decoding by nearest neighbor predicts the conditional *mean* of the possible next tokens. For branching text that mean is often no real token (the centroid problem; see *The JEPA Paradox in Language*, [arXiv:2607.23531](https://arxiv.org/abs/2607.23531)). Instead:
-
-- Fit `lm_head` against the next-token **identity**: ridge to one-hot targets as a closed-form start, then optionally a few L-BFGS steps of softmax regression on the head alone, which is convex.
-- Alternative: the spectral conditional density P(y|x) ∝ p(y)(1 + Σ_k σ_k f_k(x) g_k(y)). A truncated expansion can go negative, so count how often it does and report the correction used (clipping + renormalization changes the reconstruction).
-- The next-embedding (JEPA) target stays as an auxiliary signal for the internal layers. It is not the decoder.
-
----
-
-## Development history
-
-Every attempt gets a report in [`reports/`](reports/), with commit, reproduce command, results and diagnosis. So far:
-
-- [000](reports/000-kickoff-literature.md): literature review and framing.
-- [001](reports/001-recipe-prototype-v1.md): recipe prototype v1. Crashes as written. When patched, MSE is non-monotone and embeddings aren't whitened.
-- [002](reports/002-recipe-prototype-v2.md): recipe prototype v2. Whitening and monotone MSE fixed, but attention is uniform and the model is worse than a bigram table on its own training set.
-- [003](reports/003-plan-revision-after-review.md): plan revision after external review. Corrections, accepted and rejected fixes, new baselines and gates.
-- [004](reports/004-baseline-set-b.md): baseline set B on TinyStories. KN-5 reaches 2.246 val nats/token. The unregularized spectral embedding is worse than random token features, because its eigenvectors localize on junk tokens; degree regularization brings it level with random. One mixture block adds about 0.09 nats; EM adds little over k-means++ seeding.
-
-Lessons so far: the 6-sentence toy can't discriminate between methods (002). On real data, Stage 1 as specified wastes its dimensions, and Stage 3's EM converges to a near-hard quantizer pinned at the variance floor (004).
-
----
-
-## Experiments
-
-All comparisons use held-out data and report **validation cross-entropy**. Latent MSE on the fit set is a diagnostic only.
+## Plan
 
 | ID | Question | Setup |
 |---|---|---|
-| B | Cheap baselines (before anything else) | Fixed, reproducible splits. n-gram (add-k) CE; spectral embedding → ridge/softmax readout with no layers; one internally consistent mixture block + readout. If the compiler can't beat these, nothing above them matters. |
-| E0 | External reference | Standard nanoGPT, d=256, 4 layers, random init, AdamW. Val CE vs. steps and vs. wall-clock. |
-| E1 | Compiled, zero backprop | Val CE of the compiled model. A per-layer linear-probe CE shows whether each compiled layer adds information. **Time and memory measured per stage.** No throughput claims before measurement. |
-| E2 | Compile → fine-tune (**the decisive test**) | Statistical vs. random init of the **same custom architecture**, then the same SGD. Steps and FLOPs to reach a fixed val CE, compile time included. E0 is context only; comparing different architectures confounds construction with architecture. |
-| E3 | Which stage carries it | Ablate each stage back to random init. Good-view vs. bad-view kernels **on the same caption corpus**. |
-| E4 | JEPA auxiliary | During fine-tuning, add a next-embedding latent loss with SIGReg ([LeJEPA](https://arxiv.org/abs/2511.08544)) vs. CE only. |
-| E5 | (stretch) Platonic alignment | Mutual-kNN alignment of caption embeddings with a frozen image encoder, as in 2610.39302. |
+| E0 | Does a small GPT work here, and how good is it? | Standard GPT, random init, AdamW, on the fit split with the BPE-4096 tokenizer. Roughly 10–30M parameters, chosen in its report. Val CE against steps and wall-clock, measured time and memory, plus the sampling evaluation above (with KN-5 samples and the blind-pair tool). |
+| E1 | What does a JEPA auxiliary loss add? | E0's model and compute, with and without a latent-prediction term next to next-token CE. Variants (a stop-gradient/EMA target vs. SIGReg, what is predicted, how far ahead) are chosen in its report. Same comparisons as E0. Known risks: centroid collapse when squared error replaces CE (so CE stays), and multi-token prediction has been reported to hurt small models (to verify). |
+| R1 | Do the distance/EM interpretations describe trained layers? | On E0/E1 checkpoints: do attention and MLP units behave like the mixture picture (responsibilities, prototypes, effective rank)? |
+| R2 | Does statistical initialization help SGD? | The same architecture initialized from statistics (spectral embeddings first; report 005 shows they beat random at small width) vs. random init, then the same training. Steps and FLOPs to a fixed val CE, init cost included. |
+| R3 | (frontier) Algorithmic construction | [`notes/compiler-design.md`](notes/compiler-design.md). Pieces are tested as they become well posed (reports 004–005 did Stage 1 and a single Stage 3 block). |
 
-Diagnostics logged everywhere: effective rank of each layer's activations, prototype usage entropy and dead-prototype count, attention entropy per head, and embedding covariance spectrum.
+## Literature
+
+External claims, including those in papers and from AI reviewers, are hypotheses until checked here. Several citations entered the project through Gemini.
+
+| Source | Used for | Verified? |
+|---|---|---|
+| Eldan & Li, *TinyStories* (2023) | the dataset; small models can write coherent stories; LLM-graded evaluation | known paper |
+| Balestriero & LeCun, *LeJEPA* ([arXiv:2511.08544](https://arxiv.org/abs/2511.08544)) | SIGReg anti-collapse regularizer, a candidate for E1 | believed real; check details before use |
+| Huang, LeCun & Balestriero, *LLM-JEPA* (2025, as recalled; arXiv ID to find) | a JEPA loss added to LLM training, the closest prior work to E1 | to verify |
+| Gloeckle et al., multi-token prediction (Meta, 2024) | reported to help at large scale and hurt small models; a warning for E1 | to verify |
+| Balestriero & LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs* ([arXiv:2610.39302](https://arxiv.org/abs/2610.39302)) | spectral JEPA optimum Φ(z) = (v₁…v_k)(z)/√p(z) (the basis of compiler Stage 1) | **not verified**: came from Gemini; existence and content to check |
+| *The JEPA Paradox in Language* ([arXiv:2607.23531](https://arxiv.org/abs/2607.23531)) | squared-error latent prediction collapses toward the centroid on branching text | **not verified**: came from Gemini; existence and content to check |
+| Oursland, [2410.19352](https://arxiv.org/abs/2410.19352), [2502.02103](https://arxiv.org/abs/2502.02103), [2512.24780](https://arxiv.org/abs/2512.24780), [2601.06478](https://arxiv.org/abs/2601.06478) | linear + \|·\| as Mahalanobis distance; OffsetL2; gradient descent as implicit EM on LSE objectives; volume control for LSE models | the author's own papers |
+
+## Data and metric
+
+- **TinyStories** (`roneneldan/TinyStories`, HF). Byte-level BPE, vocab 4096, trained on fit. Cached under `data/` (gitignored).
+- **Splits** (fixed; `data.py`):
+  - fit = HF train minus its last 20,000 stories (481M tokens);
+  - tune = those last 20,000 stories, used for every selection;
+  - val = the official validation split, scored once per selected configuration.
+- **Metric:** nats/token on val, and nats/byte (tokenizer-independent).
+- **Reference numbers so far** (val nats/token, report 004):
+  - KN-5: 2.246;
+  - KN-3: 2.818;
+  - best single-mixture-block feature model: 3.242.
+
+## How this project works
+
+- **Every attempt gets a report** in [`reports/`](reports/) (template in `reports/README.md`). Reports aren't rewritten after the fact; later reports correct earlier ones and link back.
+- **Every number names its split,** and held-out cross-entropy is the headline. Fit-set numbers are diagnostics.
+- **Comparisons are same-architecture, with controls,** e.g. random init or random features next to anything statistical. Outcomes that would change the plan are written down before the run.
+- **Measure, don't estimate:** time and peak memory per stage, no throughput claims without measurement. Record commit, command, seeds, device, versions, and deterministic mode.
+- **Numerics:** sufficient statistics in float64; eigensolves in float64 on the CPU for matrices up to about 10k.
+
+**Machine:** Windows 11, RTX 3080 Ti 12 GB, Anaconda base Python.
+- Guard entry points with `if __name__ == "__main__":`, use DataLoader `num_workers=0`, and don't rely on `torch.compile`.
+- Code also runs with `--device cpu` for quick checks.
+- Sustained ~350 W GPU load caused one display-driver reset (report 004). A lower power limit is worth considering for long runs.
+
+## Development history
+
+- [000](reports/000-kickoff-literature.md): literature review and framing.
+- [001](reports/001-recipe-prototype-v1.md), [002](reports/002-recipe-prototype-v2.md): Gemini's compiler prototypes. v1 crashes. v2 runs, but its attention is uniform and it is worse than a bigram table on its own training set.
+- [003](reports/003-plan-revision-after-review.md): plan revision after external review.
+- [004](reports/004-baseline-set-b.md): baseline set B. KN-5 2.246 val nats/token. The spectral embedding as specified is worse than random features; degree regularization brings it level. One mixture block adds ~0.09 nats; EM ≈ k-means++ seeding.
+- [005](reports/005-spectral-first-layer.md): spectral first layer. Part A: the regularized spectral embedding beats random by 0.6 nats at width 8, shrinking to a tie at 256, and the window readout is still improving with width. Part B (pairwise features + CCA layer, JEPA heads, one-hot additive ceiling) is designed and implemented but not run.
+- [006](reports/006-project-reframing.md): reframing. A trained small GPT becomes the main line, JEPA is tested on it, and the compiler moves to a research track.
+- [007](reports/007-e0-small-gpt.md): E0. A 27.5M GPT reaches 1.257 val nats/token (KN-5: 2.246) in 38 minutes and writes story-shaped text with semantic slips; it dominates KN-5 on the coherence–novelty frontier.
+- [008](reports/008-e1-design-jepa-and-representation.md): E1 design. JEPA's goal is a better representation, so representation is measured directly: probes, circuits, SAEs. NextLat-style latent prediction is the main candidate.
 
 ## Layout
 
 ```
-data.py          # TinyStories splits (fit / tune / val) + BPE-4096 tokenizer, cached under data/
-ngram.py         # add-k and interpolated Kneser-Ney n-grams (baseline B1)
-spectral.py      # Stage 1: window co-occurrence kernel, (regularized) eigendecomposition
-model.py         # Stage 3: diagonal-GMM block whose forward is Linear([z², z]); explicit EM
-readout.py       # softmax readouts on fixed features
-baselines.py     # baseline set B runner (report 004)
-tests/           # gate: forward == E-step == GMM posterior; n-gram normalization
-reference/       # recipe prototypes as received (+ minimal fixes, diagnostics)
-reports/         # one report per attempt: the development history
+data.py              # TinyStories splits (fit / tune / val) + BPE-4096 tokenizer, cached under data/
+ngram.py             # add-k and interpolated Kneser-Ney n-grams
+spectral.py          # window co-occurrence kernel, (regularized) spectral embedding
+model.py             # diagonal-GMM block whose forward is Linear([z², z]); explicit EM
+readout.py           # softmax readouts on fixed features (incl. the one-hot additive head)
+baselines.py         # baseline runner (reports 004, 005)
+context_spectral.py  # pairwise features, CCA layer, JEPA-ridge head (report 005 Part B)
+context_layer.py     # report 005 Part B runner
+gpt.py               # small GPT + exact held-out scorer stream_ce (E0, E1)
+train.py             # resumable GPT training (report 007)
+sample_eval.py       # sampling evaluation: novelty, diversity, judges, KN-5 samples, blind pairs
+tests/               # GMM gate, n-gram normalization, Part B linear algebra, GPT scorer, sampling metrics
+reference/           # Gemini's recipe prototypes as received (+ minimal fixes)
+notes/               # the original compiler design (research track)
+reports/             # one report per attempt
 ```
-
-Planned: `compile.py` (Stages 2–4), `train.py` (E0, E2, E4), `eval.py` (probes, diagnostics). Flickr30k loading is planned for the good-view kernel.
 
 ## Status
 
-Baseline set B is done (report 004). Next: E0 (nanoGPT reference on the same splits, tokenizer and metric). Before compiled-model numbers mean anything, Stage 1 needs regularization plus a random-embedding control, and Stage 3 needs volume control beyond a variance floor.
+E0 is done (report 007): d512_l8 at T = 0.8–0.9 is the reference. Pending: the owner's blind reading (`runs/007/blind/pairs.md`). Next: [report 008](reports/008-e1-design-jepa-and-representation.md) — a representation probe suite and circuits on E0 (`probes.py`), then E1 (JEPA variants on d384_l6) judged on those probes as well as CE and samples. Report 005 Part B is ready to run (`runs/005/run_partb.sh`) and isn't blocking; its one-hot ceiling and statistical-layer results feed R2/R3.

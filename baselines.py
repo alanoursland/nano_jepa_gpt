@@ -6,7 +6,7 @@
   python baselines.py --stage mixture    # B3: one diag-GMM block on x_t, [x_t, r(x_t)] -> softmax
 
 All selection is on `tune`; `val` (official validation) is scored once per
-selected configuration. Results: runs/004/<stage>.json.
+selected configuration. Results: runs/<run-dir>/<stage>[_tag].json (default run-dir 004).
 """
 import argparse
 import json
@@ -26,8 +26,8 @@ import torch
 import data
 from model import DiagGaussianMixture, em_pass, kmeans_pp, m_step, reference_responsibilities
 from ngram import NGram
-from readout import (WindowFeatures, bigram_counts, ce_bigram, ce_window, context_ids,
-                     fit_bigram_softmax, fit_window_readout, pad_stream)
+from readout import (AdditiveHead, SlotIds, WindowFeatures, bigram_counts, ce_bigram, ce_window,
+                     context_ids, fit_bigram_softmax, fit_window_readout, pad_stream)
 from spectral import spectral_embedding, window_cooccurrence
 
 RUN_DIR = Path(__file__).resolve().parent / "runs" / "004"
@@ -177,11 +177,12 @@ def tune_eval_fn(feats, tune, n_tokens, device):
     return lambda head: ce_window(feats, head, sub, device=device)
 
 
-def train_and_score(args, out, meta, streams, feats, tag, device):
+def train_and_score(args, out, meta, streams, feats, tag, device, head=None):
     with Stage(out, f"readout_{tag}", device):
         head, info = fit_window_readout(
             feats, streams["fit"], V, args.steps, args.batch, args.lr, args.wd, args.seed, device,
-            eval_fn=tune_eval_fn(feats, streams["tune"], 500_000, device), eval_every=args.eval_every)
+            eval_fn=tune_eval_fn(feats, streams["tune"], 500_000, device), eval_every=args.eval_every,
+            head=head)
     with Stage(out, f"score_{tag}", device):
         r = {**info, **score(ce_window(feats, head, streams["tune"], device=device),
                              ce_window(feats, head, streams["val"], device=device), meta)}
@@ -190,11 +191,48 @@ def train_and_score(args, out, meta, streams, feats, tag, device):
 
 
 def stage_window(args, out, meta, streams, device):
+    if args.spectral_family == "onehot":
+        # k = V: the actual ceiling of a linear head on the c-token window (report 005)
+        out["spectral_family"] = "onehot"
+        out["results"] = {f"window_c{args.context}": train_and_score(
+            args, out, meta, streams, SlotIds(args.context), f"c{args.context}", device,
+            head=AdditiveHead(args.context, V).to(device))}
+        return
     E, fam = load_best_E(args)
     out["spectral_family"] = fam
     feats = WindowFeatures(E, args.context).to(device)
     out["results"] = {f"window_c{args.context}": train_and_score(
         args, out, meta, streams, feats, f"c{args.context}", device)}
+
+
+@torch.no_grad()
+def slot_purity(args, gmm, ids, x_of, k):
+    """Report 005: are floored variances the slots where a cluster's points all share one token?
+
+    Hard-assigns the EM points, and for each (cluster, slot) takes the share of the most
+    common token. A slot is 'pure' at share >= 0.99. Compares the fraction of floored
+    coordinates in pure vs. impure slots of live clusters.
+    """
+    c = args.context
+    assign = torch.cat([gmm(x_of(b)).argmax(1) for b in ids.split(args.em_batch)]).cpu().numpy()
+    ids_np = ids.cpu().numpy()
+    Nk = np.bincount(assign, minlength=args.K)
+    purity = np.zeros((args.K, c))
+    for j in range(c):
+        cnt = np.bincount(assign * V + ids_np[:, j], minlength=args.K * V).reshape(args.K, V)
+        purity[:, j] = cnt.max(1) / np.maximum(Nk, 1)
+    floored = (gmm.var <= args.var_floor * (1 + 1e-9)).reshape(args.K, c, k).cpu().numpy()
+    live = np.repeat((Nk > 0)[:, None], c, axis=1)
+    pure = (purity >= 0.99) & live
+    impure = ~pure & live
+    slot_floor = floored.mean(2)
+    return {"pure_threshold": 0.99, "live_clusters": int((Nk > 0).sum()),
+            "frac_live_slots_pure": float(pure.sum() / live.sum()),
+            "frac_live_slots_pure_by_slot": (pure.sum(0) / live.sum(0)).tolist(),
+            "floored_frac_in_pure_slots": float(slot_floor[pure].mean()) if pure.any() else None,
+            "floored_frac_in_impure_slots": float(slot_floor[impure].mean()) if impure.any() else None,
+            "share_of_floored_coords_in_pure_slots":
+                float(floored[pure].sum() / max(floored[live].sum(), 1))}
 
 
 def fit_mixture(args, out, E, streams, device, em_iters):
@@ -242,7 +280,8 @@ def fit_mixture(args, out, E, streams, device, em_iters):
     gate = (gmm(z).double() - reference_responsibilities(z, gmm.mu, gmm.var, gmm.log_pi)).abs().max()
     diag = {"em_iters": em_iters, "history": hist, "tune_ll_per_point": tune_ll,
             "tune_dead_Nk_lt_1": int((Nk < 1).sum()),
-            "pi_effective_K": float(torch.exp(-(pi * pi.log()).sum())),
+            "pi_effective_K": float(torch.exp(-torch.special.xlogy(pi, pi).sum())),
+            "slot_purity": slot_purity(args, gmm, ids, x_of, E.shape[1]),
             "tune_mean_max_resp": float(rmax.mean()),
             "near_duplicate_centers": int((d2.min(1).values < 1e-3).sum()),
             "gate_fp32_vs_fp64_max_abs_dr": float(gate),
@@ -258,6 +297,8 @@ def stage_mixture(args, out, meta, streams, device):
     for tag, iters in [("em", args.em_iters), ("kmeanspp_only", 0)]:
         gmm, diag = fit_mixture(args, out, E, streams, device, iters)
         out["mixture"][tag] = diag
+        if args.skip_readout:
+            continue
         feats = WindowFeatures(E, args.context, gmm).to(device)
         out["results"][f"mixture_{tag}"] = train_and_score(args, out, meta, streams, feats, tag, device)
 
@@ -268,6 +309,7 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--run-dir", default="004", help="results go to runs/<run-dir>/")
     ap.add_argument("--fit-tokens", type=int, default=0, help="truncate fit stream (0 = all)")
     # B1
     ap.add_argument("--max-order", type=int, default=5)
@@ -293,8 +335,11 @@ def main():
     ap.add_argument("--kmeans-points", type=int, default=50_000)
     ap.add_argument("--var-floor", type=float, default=0.1)
     ap.add_argument("--min-count", type=float, default=10.0)
+    ap.add_argument("--skip-readout", action="store_true", help="mixture: diagnostics only")
     args = ap.parse_args()
 
+    global RUN_DIR
+    RUN_DIR = RUN_DIR.parent / args.run_dir
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.use_deterministic_algorithms(True)
     torch.manual_seed(args.seed)
