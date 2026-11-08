@@ -391,3 +391,26 @@ NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.
 - **Longer training:** all of this is after one epoch.
 
 **Next:** the multi-token-prediction control (3 seeds), then the compute-matched E0 (3 seeds).
+
+## Multi-token-prediction control: implementation (2026-11-08)
+
+- **Code:** `mtp_loss` in `nextlat.py`, `--aux mtp` in `train.py` (`--mtp-k`, default 2); tests in `tests/test_nextlat.py`.
+  - `python train.py --name mtp_k2_l0.1_s<k> --aux mtp --lam 0.1 --seed <k> --run-dir 010`
+- **Design:** kept as close to NextLat as possible, so the only difference is the target.
+  - The same 3-layer GELU MLP with a residual (width 1,024, zero-initialized last layer), applied to LN(h_t) only, with no next-token input.
+  - It predicts token t + 2 by CE through the same frozen output head, so the aux gradient again reaches the model only through h_t.
+  - NextLat's d = 1 predicts h_{t+1}, whose head distribution is over x_{t+2}; the control predicts x_{t+2} directly, without being told x_{t+1}.
+  - The same seeds give the same initial weights and batches as E0 and NextLat.
+- **Tests:**
+  - the targets are exactly k ahead;
+  - the head gets no aux gradient;
+  - with λ = 0 the gradients equal CE-only.
+- **The weight is the same hyperparameter value as NextLat, λ = 0.1.**
+  - The loss scales differ: at step 300 the control's aux CE is 4.6 nats, so λ adds about 0.46; NextLat's two terms added about 0.06 by the end.
+  - So the control isn't weaker than NextLat in loss terms; if anything it pushes harder.
+- **Measured cost (300-step pilot):**
+  - `train_s` 31.6 s against E0's 25.6 s, i.e. **+23%** (NextLat's pilot was +41%);
+  - 1.84M aux parameters;
+  - GPU peak 5.4 GB.
+  
+  Early CE is unaffected: tune CE at step 300 is 2.993 against E0's 2.992. NextLat was 3.65 at the same point with λ = 1.

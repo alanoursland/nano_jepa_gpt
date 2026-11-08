@@ -12,7 +12,8 @@ E1 (report 008): `--aux nextlat` adds the NextLat latent-prediction loss (`nextl
   python train.py --name nextlat_l1_s0 --aux nextlat --lam 1 --run-dir 010
 
 The latent dynamics model is created after the GPT and draws no batches, so an E1 run with seed k
-has the same initial weights and the same batches as E0 seed k. Its weights are saved under "aux"
+has the same initial weights and the same batches as E0 seed k. `--aux mtp` is the
+multi-token-prediction control: the same MLP predicts token t + k (`--mtp-k`, default 2) from h_t. Its weights are saved under "aux"
 in the checkpoint; "model" holds a plain GPT that loads like any E0 checkpoint.
 """
 import argparse
@@ -32,7 +33,7 @@ import torch.nn.functional as F
 import data
 from baselines import env_info, per_byte
 from gpt import GPT, GPTConfig, stream_ce
-from nextlat import LatentDynamics, nextlat_losses
+from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 V = 4096
 
@@ -78,8 +79,9 @@ def main():
     ap.add_argument("--no-final-eval", action="store_true")
     ap.add_argument("--deterministic", action="store_true")
     ap.add_argument("--run-dir", default="007", help="output folder under runs/")
-    ap.add_argument("--aux", choices=["none", "nextlat"], default="none")
-    ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1)")
+    ap.add_argument("--aux", choices=["none", "nextlat", "mtp"], default="none")
+    ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
+    ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
     ap.add_argument("--horizon", type=int, default=1, help="NextLat: rollout steps d")
     ap.add_argument("--dyn-hidden", type=int, default=0, help="NextLat: MLP width (0 = 8/3 d_model, the paper's 2048/768)")
@@ -108,6 +110,8 @@ def main():
     dyn = None
     if args.aux == "nextlat":
         dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3)).to(dev)
+    elif args.aux == "mtp":
+        dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3), with_token=False).to(dev)
     opt = make_optimizer(model, args, dyn)
     rng = np.random.default_rng(args.seed)
     step, train_s, wall_prev, hist = 0, 0.0, 0.0, []
@@ -152,7 +156,10 @@ def main():
                 logits = model(tok[:, :-1])
             else:
                 logits, h = model(tok[:, :-1], return_hidden=True)
-                l_h, l_kl = nextlat_losses(model, dyn, tok[:, :-1], logits, h, args.horizon)
+                if args.aux == "nextlat":
+                    l_h, l_kl = nextlat_losses(model, dyn, tok[:, :-1], logits, h, args.horizon)
+                else:  # mtp: one aux term, logged in the next_h slot
+                    l_h, l_kl = mtp_loss(model, dyn, tok, h, args.mtp_k), torch.zeros((), device=dev)
         ce = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
         loss = ce if dyn is None else ce + args.lam * l_h + lam_kl * l_kl
         opt.zero_grad(set_to_none=True)
@@ -169,7 +176,7 @@ def main():
             ai = (l_h.item(), l_kl.item())
             run_aux = ai if run_aux is None else tuple(0.98 * a + 0.02 * b for a, b in zip(run_aux, ai))
         if step % 50 == 0:
-            aux_s = f"next_h {run_aux[0]:.4f} kl {run_aux[1]:.4f} " if run_aux else ""
+            aux_s = (f"mtp_ce {run_aux[0]:.4f} " if args.aux == "mtp" else f"next_h {run_aux[0]:.4f} kl {run_aux[1]:.4f} ") if run_aux else ""
             print(f"step {step}/{total} ce {run_loss:.4f} {aux_s}gnorm {gnorm:.3f} "
                   f"lr {opt.param_groups[0]['lr']:.2e} tok/s {B * T * step / train_s:,.0f}", flush=True)
         if step % args.eval_every == 0 or step == end:
@@ -177,7 +184,8 @@ def main():
             tce = stream_ce(model, tune, dev, n_targets=args.eval_tokens)
             hist.append({"step": step, "tokens": step * B * T, "train_ema": run_loss, "tune_prefix_ce": tce,
                          "train_s": train_s, "eval_s": time.perf_counter() - te0}
-                        | ({"next_h_ema": run_aux[0], "kl_ema": run_aux[1]} if run_aux else {}))
+                        | (({"mtp_ce_ema": run_aux[0]} if args.aux == "mtp" else {"next_h_ema": run_aux[0], "kl_ema": run_aux[1]})
+                           if run_aux else {}))
             print(hist[-1], flush=True)
         if time.perf_counter() - last_ckpt > 60 * args.ckpt_minutes or step == end:
             save_ckpt()

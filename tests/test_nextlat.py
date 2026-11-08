@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 
 from gpt import GPT, GPTConfig
-from nextlat import LatentDynamics, nextlat_losses
+from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 
 def _tiny(T=8):
@@ -84,3 +84,36 @@ def test_kl_matches_reference():
         ref = F.kl_div(F.log_softmax(m.head(hh), -1), F.log_softmax(logits[:, 1:], -1),
                        log_target=True, reduction="none").sum(-1).mean()
     assert torch.allclose(l_kl, ref, atol=1e-6)
+
+
+def test_mtp_targets_are_k_ahead_and_head_frozen():
+    m, _ = _tiny()
+    mlp = LatentDynamics(16, 24, with_token=False)
+    _perturb(mlp)
+    tok = torch.randint(0, 11, (2, 9))
+    logits, h = m(tok[:, :-1], return_hidden=True)
+    for k in [2, 3]:
+        loss = mtp_loss(m, mlp, tok, h, k)
+        ref = F.cross_entropy(m.head(mlp(h[:, :8 - k + 1])).reshape(-1, 11), tok[:, k:].reshape(-1))
+        assert torch.allclose(loss, ref, atol=1e-6)
+    m.zero_grad()
+    mtp_loss(m, mlp, tok, h.detach(), 2).backward()
+    assert m.head.weight.grad is None or m.head.weight.grad.abs().max() == 0
+
+
+def test_mtp_zero_weight_gives_ce_gradients():
+    m, _ = _tiny()
+    mlp = LatentDynamics(16, 24, with_token=False)
+    _perturb(mlp)
+    tok = torch.randint(0, 11, (2, 9))
+    grads = []
+    for lam in [None, 0.0]:
+        m.zero_grad()
+        logits, h = m(tok[:, :-1], return_hidden=True)
+        loss = F.cross_entropy(logits.reshape(-1, 11), tok[:, 1:].reshape(-1))
+        if lam is not None:
+            loss = loss + lam * mtp_loss(m, mlp, tok, h, 2)
+        loss.backward()
+        grads.append([p.grad.clone() for p in m.parameters()])
+    for a, b in zip(*grads):
+        assert torch.equal(a, b)

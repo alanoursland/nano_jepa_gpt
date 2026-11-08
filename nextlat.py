@@ -12,6 +12,12 @@ As in the paper (Appendix C): f_psi is a 3-layer GELU MLP; the targets are stop-
 aux gradient reaches the model only through h_t (and the token embedding e). h is taken after
 ln_f, so head(h) gives the model's own logits. The predictor is used only in training; the model
 it trains is the same shape as E0.
+
+Control (report 008, "multi-token prediction"): `mtp_loss` trains the same MLP, without the
+next-token input, to predict the token k ahead (default k = 2) directly from h_t, by CE through
+the same frozen head. Same architecture, same gradient path (through h_t only); the only change
+is the target: a token instead of a latent. It separates "predicting latents" from "any
+future-prediction auxiliary loss".
 """
 import torch
 import torch.nn as nn
@@ -19,17 +25,18 @@ import torch.nn.functional as F
 
 
 class LatentDynamics(nn.Module):
-    def __init__(self, d_model, hidden, n_layers=3):
+    def __init__(self, d_model, hidden, n_layers=3, with_token=True):
         super().__init__()
-        self.ln = nn.LayerNorm(2 * d_model, bias=False)
-        dims = [2 * d_model] + [hidden] * (n_layers - 1) + [d_model]
+        d_in = (2 if with_token else 1) * d_model
+        self.ln = nn.LayerNorm(d_in, bias=False)
+        dims = [d_in] + [hidden] * (n_layers - 1) + [d_model]
         self.layers = nn.ModuleList(nn.Linear(a, b, bias=False) for a, b in zip(dims[:-1], dims[1:]))
         for lin in self.layers:
             nn.init.normal_(lin.weight, 0.0, 0.02)
         nn.init.zeros_(self.layers[-1].weight)  # starts as the identity map h^_{t+1} = h_t
 
-    def forward(self, h, e):
-        x = self.ln(torch.cat([h, e], -1))
+    def forward(self, h, e=None):
+        x = self.ln(h if e is None else torch.cat([h, e], -1))
         for i, lin in enumerate(self.layers):
             x = lin(x)
             if i < len(self.layers) - 1:
@@ -54,3 +61,12 @@ def nextlat_losses(model, dyn, idx, logits, h, d):
         logp_hat = F.log_softmax(F.linear(hh, W).float(), -1)
         l_kl = l_kl + (logp_tgt.exp() * (logp_tgt - logp_hat)).sum(-1).mean()
     return l_h / d, l_kl / d
+
+
+def mtp_loss(model, head_mlp, tok, h, k=2):
+    """CE of predicting token t + k from h_t (the control). tok: (B, T + 1), the batch with targets;
+    h: (B, T), the model's final hidden states on tok[:, :-1]. Starts are t = 0 .. T-k."""
+    T = h.shape[1]
+    hh = head_mlp(h[:, :T - k + 1])
+    logits = F.linear(hh, model.head.weight.detach()).float()
+    return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tok[:, k:T + 1].reshape(-1))
