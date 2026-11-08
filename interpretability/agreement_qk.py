@@ -110,6 +110,61 @@ def main():
                 vside[r] = row
             hr["value_patch_by_position"] = vside
 
+            # decomposition at the verb position: the head's output there is pattern @ values.
+            # value-only = base pattern with donor values, pattern-only = donor pattern with base
+            # values, both = the donor's output; interaction = both - value-only - pattern-only.
+            # whole_head = the donor's head output at every position (the earlier patch).
+            sites_ = [f"L{l}.attn.v", f"L{l}.attn.pattern", f"L{l}.attn.head_out"]
+            dec = {}
+            for i, r in enumerate(factors):
+                acc_ = {k: [] for k in ("value_only", "pattern_only", "both", "whole_head")}
+                for c in cells:
+                    if c[i] != "S":
+                        continue
+                    dc = c[:i] + ("P",) + c[i + 1:]
+                    _, bc = run(model, cells[c].to(dev), cache=sites_)
+                    _, dcc = run(model, cells[dc].to(dev), cache=sites_)
+                    A, Ad = bc[sites_[1]][:, h, -1], dcc[sites_[1]][:, h, -1]   # (B, T)
+                    Vb, Vd = bc[sites_[0]][:, h], dcc[sites_[0]][:, h]          # (B, T, dh)
+                    outs = {"value_only": torch.einsum("bt,btd->bd", A, Vd),
+                            "pattern_only": torch.einsum("bt,btd->bd", Ad, Vb),
+                            "both": torch.einsum("bt,btd->bd", Ad, Vd)}
+                    for k, o in outs.items():
+                        def f(z, o=o):
+                            z = z.clone()
+                            z[:, -1, h] = o
+                            return z
+                        acc_[k].append(metric(run(model, cells[c].to(dev), patch={sites_[2]: f})[0]).cpu() - clean[c])
+                    dh_all = dcc[sites_[2]]
+
+                    def g(z, dh_all=dh_all):
+                        z = z.clone()
+                        z[:, :, h] = dh_all[:, :, h]
+                        return z
+                    acc_["whole_head"].append(metric(run(model, cells[c].to(dev), patch={sites_[2]: g})[0]).cpu() - clean[c])
+                d_ = {k: torch.cat(v).mean().item() for k, v in acc_.items()}
+                d_["interaction"] = d_["both"] - d_["value_only"] - d_["pattern_only"]
+                dec[r] = d_
+            hr["value_pattern_decomposition"] = dec
+
+            # key geometry: cosine between role keys and the query-key score per role, per item
+            kq = {"cos": {}, "score": {}, "score_diff_sd": {}}
+            K, S = [], []
+            for x in cells.values():
+                _, cc = run(model, x.to(dev), cache=[f"L{l}.attn.k", f"L{l}.attn.q"])
+                k_, q_ = cc[f"L{l}.attn.k"][:, h], cc[f"L{l}.attn.q"][:, h, -1]
+                K.append(k_)
+                S.append(torch.einsum("btd,bd->bt", k_, q_) / k_.shape[-1] ** 0.5)
+            K, S = torch.cat(K), torch.cat(S)
+            roles = list(pos)
+            for ia, ra in enumerate(roles):
+                kq["score"][ra] = S[:, pos[ra]].mean().item()
+                for rb in roles[ia + 1:]:
+                    kq["cos"][f"{ra}-{rb}"] = torch.nn.functional.cosine_similarity(K[:, pos[ra]], K[:, pos[rb]], dim=-1).mean().item()
+                    dd = S[:, pos[ra]] - S[:, pos[rb]]
+                    kq["score_diff_sd"][f"{ra}-{rb}"] = [dd.mean().item(), dd.std().item()]
+            hr["key_geometry"] = kq
+
             # key / query side component ablation
             _, rc = run(model, ref_x, cache=cache_names(l))
             ref_comps = {k: v.mean(0, keepdim=True) for k, v in components(model, l, rc, ref_x).items()}
@@ -181,6 +236,12 @@ def main():
             res["heads"][name] = hr
 
             print(f"  -- {name}: attention from verb " + ", ".join(f"{r} {v:.2f}" for r, v in base_att.items()))
+            for r, d_ in hr["value_pattern_decomposition"].items():
+                print(f"     decomposition {r}: " + ", ".join(f"{k} {v:+.2f}" for k, v in d_.items()))
+            kg = hr["key_geometry"]
+            print("     key cos " + ", ".join(f"{k} {v:.2f}" for k, v in kg["cos"].items())
+                  + " | score " + ", ".join(f"{k} {v:+.2f}" for k, v in kg["score"].items())
+                  + " | score diff mean/sd " + ", ".join(f"{k} {v[0]:+.2f}/{v[1]:.2f}" for k, v in kg["score_diff_sd"].items()))
             print("     value patch by source position:")
             print("       tok   " + " ".join(f"{w[-6:]:>6s}" for w in toks))
             for r, row in vside.items():

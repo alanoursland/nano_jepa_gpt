@@ -72,15 +72,25 @@ def location_items(n_groups=25, seed=0):
     Within a group the answer and foil containers are swapped (2 items per query form), and the
     phrasing alternates across groups so the last-mentioned container is the answer in half the
     items and the foil in the other half (a recency shortcut scores 50%).
+
+    Every move in those four levels ends in a "put ... in the X" (or "moved it to") naming the
+    answer, so "last placement" solves them all (report 009 correction). Two levels where the
+    last placement and the last mention are both the foil:
+      other_object  after the move, a different object is put in the old container
+      failed_move   the move is only attempted ("wanted to put ... but the X was too small")
+    They are generated after the first four, so the earlier items are unchanged.
     """
     rng = np.random.default_rng(seed)
     items = []
-    for level in ["place", "move", "move_filler", "two_moves"]:
+    for level in ["place", "move", "move_filler", "two_moves", "other_object", "failed_move"]:
         for g in range(n_groups):
             x = AGENTS[rng.integers(len(AGENTS))]
             o = OBJECTS[rng.integers(len(OBJECTS))]
             cs = [CONTAINERS[i] for i in rng.choice(len(CONTAINERS), 3, replace=False)]
             recency_on_answer = g % 2 == 0
+            if level in ("other_object", "failed_move"):
+                o2 = OBJECTS[(OBJECTS.index(o) + 1 + rng.integers(len(OBJECTS) - 1)) % len(OBJECTS)]
+                recency_on_answer = False  # by design: the last mention and last placement are the foil
             for swap in (False, True):
                 a, b, c = (cs[1], cs[0], cs[2]) if swap and level != "two_moves" else \
                           (cs[0], cs[2], cs[1]) if swap else cs
@@ -94,6 +104,17 @@ def location_items(n_groups=25, seed=0):
                              f" Then {x} put the {o} in the {b} instead of the {a}."
                     story += FILLER if level == "move_filler" else ""
                     answer, foil = b, a
+                elif level == "other_object":  # o: a -> b, then o2 goes into a
+                    story = f"{x} had a {a} and a {b}. {x} put the {o} in the {a}."
+                    story += f" Then {x} took the {o} out and put it in the {b}." if g % 2 == 0 else \
+                             f" Then {x} put the {o} in the {b} instead of the {a}."
+                    story += f" After that, {x} put the {o2} in the {a}."
+                    answer, foil = b, a
+                elif level == "failed_move":  # o stays in a; the move to b is only attempted
+                    story = f"{x} had a {a} and a {b}. {x} put the {o} in the {a}."
+                    story += f" Then {x} wanted to put the {o} in the {b}, but the {b} was too small." if g % 2 == 0 else \
+                             f" Then {x} tried to put the {o} in the {b}, but it did not fit in the {b}."
+                    answer, foil = a, b
                 else:  # two moves: a -> b -> c, foil is the previous location b
                     story = f"{x} had a {a}, a {b} and a {c}. {x} put the {o} in the {a}. Then {x} moved it to the {b}."
                     story += f" After that, {x} took the {o} out and put it in the {c}." if recency_on_answer else \

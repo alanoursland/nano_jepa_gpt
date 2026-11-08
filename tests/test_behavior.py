@@ -30,8 +30,9 @@ def test_agreement_design_is_balanced():
 
 def test_location_design_counterbalances_recency_and_identity():
     items = location_items(10)
-    assert len(items) == 4 * 10 * 2 * 2
-    assert baselines(items)["location/last_mentioned"] == 0.5
+    assert len(items) == 6 * 10 * 2 * 2
+    first4 = [it for it in items if it.meta["level"] not in ("other_object", "failed_move")]
+    assert baselines(first4)["location/last_mentioned"] == 0.5
     for it in items:
         assert it.correct.strip() in it.prefix and it.foil.strip() in it.prefix
     # recency: the container mentioned last before the query is the answer exactly when the flag says so
@@ -61,3 +62,17 @@ def test_group_bootstrap_resamples_groups():
     g = np.array([0, 0, 0, 0, 1, 1, 1, 1])
     mean, lo, hi = group_bootstrap(v, g, n_boot=500)
     assert mean == 0.5 and lo == 0.0 and hi == 1.0  # two groups: every resample is all-0, all-1, or half
+
+
+def test_location_shortcuts():
+    """Last placement solves the first four levels; the two added levels defeat it."""
+    from interpretability.behavior import shortcuts
+    items = location_items(10)
+    acc = lambda lv, k: np.mean([shortcuts(it)[k] == it.correct for it in items if it.meta["level"] == lv])
+    for lv in ["place", "move", "move_filler", "two_moves"]:
+        assert acc(lv, "last_placement") == 1.0
+    for k in ["last_mentioned", "last_placement"]:
+        assert acc("other_object", k) == 0.0 and acc("failed_move", k) == 0.0
+    assert acc("other_object", "last_placement_of_object") == 1.0
+    assert acc("failed_move", "last_placement_of_object") == 0.0
+    assert acc("failed_move", "first_placement_of_object") == 1.0 and acc("move", "first_placement_of_object") == 0.0

@@ -3,7 +3,7 @@
 - **Date:** 2026-11-06
 - **Commit:** working tree on top of `230df18` (uncommitted). Started as a design record; step 1 (probes on E0) has since run.
 - **Code:** `probes.py`, `data.py` (`load_unseen`); planned: the JEPA options in `train.py`
-- **Reproduce:** step 1 as run: `python probes.py --sweep-wd` at the time of the run (see the correction under Results; the protocol has changed since)
+- **Reproduce:** step 1 as first run: `python probes.py --sweep-wd` at the time of the run (see the correction under Results). Corrected E0 baseline (criterion v3 protocol): `python probes.py --tag v2` → `runs/008/probes_v2.json`
 - **Environment:** as 007 (Windows 11, torch 2.3.0 + CUDA 11.8, RTX 3080 Ti); probes in plain fp32
 
 ## Hypothesis
@@ -103,7 +103,7 @@ Each run is scored on val CE, the sampling evaluation of 007, and the step-1 pro
 
 ## Results: step 1, probe suite on E0
 
-> **Correction (2026-11-07, from an external review; each point checked).** The step-1 numbers below were produced by a protocol with four problems. They are kept as run. The E0 baseline is being rerun under the fixed protocol before any E1 comparison.
+> **Correction (2026-11-07, from an external review; each point checked).** The step-1 numbers below were produced by a protocol with four problems. They are kept as run. The E0 baseline has been rerun under the fixed protocol: see "Results: corrected E0 baseline" below.
 >
 > 1. **The test set overlapped fit.** 1,061 of the 3,000 val test stories are exact copies of fit stories (30% of val overall; see the correction in 007). Probe test stories now come from unseen val only.
 > 2. **`to_end` can be read off absolute position.** Position plus the distribution of story lengths predicts it: the trained models already reach R² 0.44 at layer 0, before any attention. `to_end` is now also scored by a ridge on one-hot position alone (`to_end_position_only`), and only the improvement over that counts.
@@ -170,6 +170,45 @@ Selected weight decay:
 5. **The ending probe is close to empty** (0.04–0.05 nats over a 0.45 prior), though it's above the untrained network's 0. The lexicon label (83% "happy") is too crude to be a primary metric.
 6. **The two sizes learn similar representations at similar relative depth** (CKA 0.85–0.96). Doubling parameters bought only slightly more decodable lookahead (fut_4 0.73 vs 0.70).
 7. **Seed noise is unknown.** Every difference between trained models above is within an amount that a second seed might move. That's why E0 seed 1 is the first E1-stage run.
+
+## Results: corrected E0 baseline (criterion v3 protocol, 2026-11-07)
+
+**Run:** `python probes.py --tag v2` → `runs/008/probes_v2.json` (log alongside). The earlier sweep files are kept.
+
+**Protocol:**
+- fixed weight decay (`FIXED_WD`, with fut_8 at 1e-3);
+- test stories from unseen val only;
+- 96k training / 48k test positions (16 per story) from the same 6,000 fit / 3,000 unseen-val stories for every model;
+- the ending label only before the last sentence of complete stories; `returns` censored for cut stories;
+- the position-only ridge baseline for `to_end`.
+
+**Cost:** 23 min wall on the 3080 Ti for three systems (d384_l6, d512_l8, d384_l6 untrained).
+
+**Position-only `to_end` R² = 0.423** (47,456 test positions).
+
+| metric (gain in nats over the prior; R² for to_end) | d384_l6 L4 (**primary**) | d384_l6 L6 (secondary) | d512_l8 L4 / L8 | d384_l6 untrained L4 |
+|---|---|---|---|---|
+| **fut_8** | **0.251** | 0.279 | 0.221 / 0.281 | 0.059 |
+| **to_end R² − position-only** | **+0.273** (0.696) | +0.203 (0.626) | +0.287 / +0.242 | −0.004 (0.419) |
+| fut_4 | 0.679 | 0.722 | 0.654 / 0.760 | 0.202 |
+| fut_16 | 0.073 | 0.089 | 0.079 / 0.097 | 0.037 |
+| returns | 0.183 | 0.164 | 0.188 / 0.177 | 0.106 |
+| ending | 0.030 | 0.033 | 0.031 / 0.037 | 0.002 |
+| last_name | 0.636 | 0.914 | 0.731 / 0.928 | **0.736** |
+| next_name | 0.642 | 1.047 | 0.708 / 1.030 | **0.951** |
+| effective rank | 341 | 335 | 437 / 443 | 281 |
+
+**What this establishes:**
+- **The E0 seed-0 reference for criterion v3:** fut_8 = 0.251 and to_end over position = +0.273, at layer 4 of d384_l6.
+  - These are one seed. The criterion needs E0 seeds 1 and 2 under the same protocol before any E1 comparison.
+- **Both primary metrics reflect training, not architecture or position.**
+  - The untrained network gets 0.059 on fut_8.
+  - On to_end it gets nothing beyond the position-only baseline (−0.004). The old 0.44 for the untrained model was all position.
+- **Everything else from step 1 holds:**
+  - The name probes still fail the untrained control: the untrained model *beats* the trained one at layer 4 on next_name (0.95 vs 0.64).
+  - to_end still peaks mid-network and drops at the last layer.
+  - The ending probe is still near zero.
+- **Layer 4 vs the last layer:** the future-token gains are higher at the last layer (fut_8 0.279 vs 0.251), while to_end over position is higher at layer 4. The criterion fixes layer 4 as primary in advance, so this doesn't change it.
 
 ## Decisions / next
 

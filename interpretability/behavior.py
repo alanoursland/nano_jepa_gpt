@@ -15,6 +15,7 @@ confirm anything.
 """
 import argparse
 import json
+import re
 import time
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from interpretability.tasks import agreement_items, location_items
 
 V = 4096
 ROOT = Path(__file__).resolve().parent.parent
-GATE_ACC, GATE_LO = 0.80, 0.70  # plan's provisional screening thresholds
+GATE_ACC, GATE_LO = 0.80, 0.70  # plan's provisional thresholds; the CI lower bound must also beat the best shortcut
 
 
 def load_model(name, dev, ckpt_dir):
@@ -84,6 +85,24 @@ def group_bootstrap(values, groups, n_boot=2000, seed=0):
     return float(values.mean()), float(np.quantile(boot, 0.025)), float(np.quantile(boot, 0.975))
 
 
+def shortcuts(it):
+    """{name: predicted continuation} for the heuristics a task must beat (plan: the gate
+    requires beating the strongest shortcut, not just chance)."""
+    if it.task == "agreement":
+        return {"nearest_noun": it.meta["nearest_noun_says"], "always_was": " was"}
+    story = it.prefix[:it.prefix.rindex(QUERY_START[it.meta["form"]])]
+    cands = [it.correct.strip(), it.foil.strip()]
+    mentions = [w for w in re.findall(r"\w+", story) if w in cands]
+    o = it.meta["object"]
+    any_put = re.findall(r"(?:put|moved) (?:the \w+|it) (?:in|to) the (\w+)", story)
+    obj_put = re.findall(rf"(?:put|moved) (?:the {o}|it) (?:in|to) the (\w+)", story)
+    return {"last_mentioned": " " + mentions[-1], "last_placement": " " + any_put[-1],
+            "last_placement_of_object": " " + obj_put[-1], "first_placement_of_object": " " + obj_put[0]}
+
+
+QUERY_START = {"fact": " Now the", "search": " Later,"}
+
+
 def summarize(items, margins, select):
     idx = [i for i, it in enumerate(items) if select(it)]
     if not idx:
@@ -92,8 +111,15 @@ def summarize(items, margins, select):
     m = margins[idx]
     acc, lo, hi = group_bootstrap(m > 0, g)
     mm, mlo, mhi = group_bootstrap(m, g)
+    sc = {}
+    for i in idx:
+        for k, v in shortcuts(items[i]).items():
+            sc.setdefault(k, []).append(v == items[i].correct)
+    sc = {k: float(np.mean(v)) for k, v in sc.items()}
+    best = max(sc.values())
     return {"n_items": len(idx), "n_groups": len(set(g)), "acc": acc, "acc_ci": [lo, hi],
-            "margin": mm, "margin_ci": [mlo, mhi], "passes_gate": acc >= GATE_ACC and lo > GATE_LO}
+            "margin": mm, "margin_ci": [mlo, mhi], "shortcuts": sc, "best_shortcut": best,
+            "passes_gate": acc >= GATE_ACC and lo > GATE_LO and lo > best}
 
 
 def baselines(items):
@@ -138,6 +164,16 @@ def main():
         r = {f"{t}/{c}": summarize(items, m, lambda it, t=t, c=c: it.task == t and it.cell == c) for t, c in cells}
         r["agreement/all"] = summarize(items, m, lambda it: it.task == "agreement")
         r["agreement/conflict"] = summarize(items, m, lambda it: it.task == "agreement" and it.meta["conflict"])
+        r["location/all"] = summarize(items, m, lambda it: it.task == "location")
+        for form in ["fact", "search"]:
+            r[f"location/all/{form}"] = summarize(items, m, lambda it, f=form: it.task == "location" and it.meta["form"] == f)
+        # how often the model's choice matches each shortcut's (location items, per query form)
+        agree = {}
+        for form in ["fact", "search"]:
+            li = [i for i, it in enumerate(items) if it.task == "location" and it.meta["form"] == form]
+            for k in shortcuts(items[li[0]]):
+                agree[f"{form}/{k}"] = float(np.mean([(shortcuts(items[i])[k] == items[i].correct) == (m[i] > 0) for i in li]))
+        out.setdefault("shortcut_agreement", {})[name] = agree
         for form in ["fact", "search"]:
             for rec in [True, False]:
                 r[f"location/all_levels/{form}/recency_on_{'answer' if rec else 'foil'}"] = summarize(
@@ -159,7 +195,8 @@ def main():
         for k, v in out["results"][name].items():
             if v:
                 print(f"  {k:48s} acc {v['acc']:.3f} [{v['acc_ci'][0]:.2f}, {v['acc_ci'][1]:.2f}]  "
-                      f"margin {v['margin']:+.2f}  n={v['n_items']}/{v['n_groups']}g  {'PASS' if v['passes_gate'] else ''}")
+                      f"margin {v['margin']:+.2f}  best shortcut {v['best_shortcut']:.2f}  n={v['n_items']}/{v['n_groups']}g  {'PASS' if v['passes_gate'] else ''}")
+        print("  agreement with shortcuts: " + ", ".join(f"{k} {v:.2f}" for k, v in out["shortcut_agreement"][name].items()))
     print("baselines", out["baselines"], "boundary mismatches", out["boundary_audit_mismatches"])
 
 

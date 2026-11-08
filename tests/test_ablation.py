@@ -57,3 +57,13 @@ def test_marker_free_possessor_templates_vary_only_the_possessor_word():
         cells, factors, pos = build(t, 8, 0, bpe)
         a, b = cells[("S", "S", "S")], cells[("P", "S", "S")]
         assert ((a != b).sum(1) == 1).all() and (a[:, pos["f"]] != b[:, pos["f"]]).all()
+
+
+def test_head_output_is_pattern_times_values():
+    """The decomposition in agreement_qk relies on head_out[:, t, h] = pattern[:, h, t] @ v[:, h]."""
+    torch.manual_seed(0)
+    m = GPT(GPTConfig(vocab_size=13, block_size=8, n_layer=2, n_head=2, d_model=16)).eval()
+    x = torch.randint(0, 13, (3, 8))
+    _, c = run(m, x, cache=["L1.attn.v", "L1.attn.pattern", "L1.attn.head_out"])
+    o = torch.einsum("bt,btd->bd", c["L1.attn.pattern"][:, 1, -1], c["L1.attn.v"][:, 1])
+    assert torch.allclose(o, c["L1.attn.head_out"][:, -1, 1], atol=1e-6)

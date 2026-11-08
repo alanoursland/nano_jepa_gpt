@@ -21,7 +21,8 @@ Tests:
   patch        each factor's effect carried by the heads (donor differs only in that factor)
   ablation     factor effects and accuracy with the heads mean-ablated (head output replaced by
                its per-position mean over a balanced reference set) or resample-ablated (by the
-               output on a random reference prompt, 10 draws), at all positions or the verb only
+               output on a random reference prompt, 10 draws; effects average the draws, accuracy is the
+               mean of per-draw accuracies), at all positions or the verb only
   sweep        single-head mean ablation of every head, subject effect on the base template
 """
 import argparse
@@ -189,7 +190,12 @@ def main():
                 draws.append(metrics(model, cells, metric, head_patches(heads, rs_val, positions), args.device))
                 pick.clear()
             m = {c: torch.stack([d[c] for d in draws]).mean(0) for c in cells}
-            abl[f"resample/{where}"] = {"effects": factor_effects(m, factors), "accuracy": accuracy(m, factors)}
+            # accuracy: mean over draws of per-draw accuracy (the expected accuracy under one random
+            # intervention); accuracy_of_mean_margin: sign of the draw-averaged margin
+            per_draw = [accuracy(d, factors) for d in draws]
+            abl[f"resample/{where}"] = {"effects": factor_effects(m, factors),
+                                        "accuracy": {c: sum(a[c] for a in per_draw) / len(per_draw) for c in per_draw[0]},
+                                        "accuracy_of_mean_margin": accuracy(m, factors)}
         res["ablation"] = abl
 
         # single-head mean-ablation sweep (subject effect), base template only

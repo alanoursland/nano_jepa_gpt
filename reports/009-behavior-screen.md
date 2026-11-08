@@ -7,6 +7,24 @@
 - **Environment:** as 007; fp32 forward, no hooks. Scoring both models takes a few seconds.
 - **Plan:** `notes/linguistic-interpretability-plan.md`, Phase 0 "hook-free feasibility screen". All items here are **discovery data**: they choose tasks, they don't confirm anything.
 
+> **Corrections after two external reviews (2026-11-07).** All verified against the code and saved outputs, then fixed:
+> 1. **The location screen couldn't distinguish state tracking from extracting the last placement.** Last placement answers 400/400 of the original items.
+>    - Added two counter-shortcut levels and four scored shortcuts.
+>    - The gate now requires beating the best shortcut.
+>    - No location cell passes in either model, and d512 drops below chance where last placement points to the foil.
+> 2. **"d384 has no location behavior" was wrong:** several cells are above chance. Now: no location task passed this screen.
+> 3. **Head-role descriptions went beyond the interventions.** Narrowed to a bounded claim, with the stronger "subject selector" reading kept as a competing hypothesis.
+> 4. **The two resample ablation numbers:**
+>    - "Ablations agree within 0.1 everywhere" holds for d384 but not d512 (up to 0.17).
+>    - Resample accuracy is now the mean of per-draw accuracies.
+> 5. **The whole-residual key swap is a construction check, not a finding.**
+>    - "Near-identical keys" was inferred from attention; now measured directly.
+>    - The unexplained patch effect is now decomposed into value-only, pattern-only and interaction.
+>    - The pronoun result is two opposing contributions, not exclusion.
+>    - Hyperdiagram labels are hypotheses, not findings.
+>
+> Corrected passages are marked inline.
+
 ## Hypothesis
 
 Before building interpretability tooling, check which candidate abilities the E0 models actually have. The plan's provisional gate is accuracy ≥ 0.80 with a group-bootstrap 95% lower bound > 0.70, and a real improvement over the strongest shortcut.
@@ -18,18 +36,25 @@ Before building interpretability tooling, check which candidate abilities the E0
 - 18 noun pairs, all single tokens in both numbers; 6 prepositions; 4 preambles (including none).
 - Shortcuts: nearest noun scores 0.5 overall and 0 on the conflicting cells (S_P, P_S); "always was" scores 0.5.
 
-**Location (400 items, 100 groups):** four levels, each continued in two query forms:
+**Location (600 items, 150 groups; originally 400 items, 100 groups):** six levels, each continued in two query forms:
 - **Levels:**
   - place in one of two containers;
   - one move;
   - one move then irrelevant filler;
-  - two moves among three containers (foil = the previous location).
+  - two moves among three containers (foil = the previous location);
+  - *other_object* (added after review): after the move, a different object is put in the old container;
+  - *failed_move* (added after review): the move is only attempted ("wanted to put the hat in the jar, but the jar was too small").
+- **Shortcuts scored per cell:** last-mentioned container, last placement (any object), last placement of the queried object, and first placement of the queried object.
+  - The first four levels are solved 100% by last placement.
+  - *other_object* defeats last placement and last mention, but not last placement of the queried object, which is also a legitimate retrieval strategy.
+  - *failed_move* defeats all three "last" shortcuts, but first placement solves it.
+  - So no single shortcut solves every level, but every cell has one that solves it.
 - **Query forms:**
   - *fact*: "Now the ball was in the";
   - *search*: "Later, Lily wanted the ball, so Lily looked in the", searched by the same person who moved it.
 - **Counterbalancing:** answer and foil containers are swapped within each group. The phrasing alternates so the last-mentioned container is the answer in half the groups (13 of 25 per level, so the recency shortcut scores 0.52).
 
-**Scoring:** margin = log P(correct) − log P(foil), both single tokens; accuracy = share of positive margins; 95% intervals from 2,000 bootstrap resamples of whole groups. Boundary audit: tokenizing prefix + continuation jointly gives the scored tokens in all 600 items.
+**Scoring:** margin = log P(correct) − log P(foil), both single tokens; accuracy = share of positive margins; 95% intervals from 2,000 bootstrap resamples of whole groups. Boundary audit: tokenizing prefix + continuation jointly gives the scored tokens in all 800 items.
 
 ## Results
 
@@ -45,18 +70,34 @@ Accuracy [95% group-bootstrap interval], mean margin in nats.
 | location place / fact | 0.62 [0.54, 0.70] | 0.72 [0.62, 0.82] |
 | location place / search | 0.66 [0.58, 0.76] | 0.48 [0.38, 0.58] |
 | location move / fact | 0.60 [0.52, 0.68] | 0.70 [0.62, 0.80] |
-| location move / search | 0.42 [0.34, 0.48] | **0.82 [0.72, 0.90]** (passes the gate) |
+| location move / search | 0.42 [0.34, 0.48] | **0.82 [0.72, 0.90]** (passed the original gate; fails the corrected one, since last placement scores 1.00) |
 | location move + filler / fact | 0.36 [0.28, 0.44] | 0.52 [0.44, 0.60] |
 | location move + filler / search | 0.38 [0.30, 0.46] | 0.70 [0.62, 0.80] |
 | location two moves / fact | 0.44 [0.38, 0.50] | 0.56 [0.48, 0.64] |
 | location two moves / search | 0.54 [0.50, 0.60] | 0.64 [0.56, 0.72] |
+| location other_object / fact | 0.30 [0.20, 0.40] | 0.36 [0.28, 0.44] |
+| location other_object / search | 0.18 [0.10, 0.28] | 0.50 [0.40, 0.60] |
+| location failed_move / fact | 0.34 [0.24, 0.42] | 0.28 [0.18, 0.38] |
+| location failed_move / search | 0.48 [0.44, 0.50] | 0.36 [0.28, 0.44] |
+| location, all six levels | 0.44 [0.41, 0.48] | 0.55 [0.51, 0.59] |
 
-Location accuracy pooled over levels, by whether the last-mentioned container is the answer or the foil:
+- **The gate now requires beating the best shortcut** (`behavior.summarize`): the confidence interval's lower bound must exceed the best shortcut's accuracy in that cell.
+- **No location cell passes in either model.** The best shortcut is 1.00 in every cell and 0.83 pooled.
+- **The first four levels are unchanged.** They are the same items and the same scores; the new levels are generated after them.
+
+Location accuracy pooled over all six levels, by whether the last-mentioned container is the answer or the foil. The added levels always put the last mention on the foil, so the "foil" row changed from the first version.
 
 | | d384 fact | d384 search | d512 fact | d512 search |
 |---|---|---|---|---|
 | recency on answer | 0.54 | 0.51 | 0.69 | 0.70 |
-| recency on foil | 0.47 | 0.49 | 0.55 | 0.62 |
+| recency on foil | 0.39 | 0.41 | 0.43 | 0.52 |
+
+How often each model's choice agrees with each shortcut's, over all location items. Chance is about 0.5; a model that followed one shortcut exactly would score 1.00 for it.
+
+| | last mentioned | last placement | last placement of object | first placement of object |
+|---|---|---|---|---|
+| d384 fact / search | 0.58 / 0.56 | 0.56 / 0.56 | 0.50 / 0.45 | 0.54 / 0.60 |
+| d512 fact / search | 0.61 / 0.56 | 0.64 / 0.63 | 0.60 / 0.63 | 0.48 / 0.36 |
 
 Conflicting-cell agreement accuracy by preposition:
 - d384: 0.06–0.19 (lowest "behind");
@@ -69,10 +110,11 @@ Conflicting-cell agreement accuracy by preposition:
    - This is the attraction error, and the mean margins on the conflicting cells are negative. The structural-subject task fails the gate in both models.
    - d512 is less attracted than d384, so size helps somewhat.
 2. **The attraction is asymmetric, the same way as in humans.** A plural distractor captures the verb far more than a singular one (S_P 0.02/0.12 vs P_S 0.26/0.48). Human agreement attraction is likewise driven by plural attractors. In our models the asymmetry could also come from a baseline bias toward ` were` after plural nouns, or from token frequency; the plan's R4 marked-plural hypothesis is the thing to test. Not tested here.
-3. **Location tracking: d384_l6 doesn't do it; d512_l8 partly does.**
-   - d384 is at chance or below on every level.
-   - d512 is above chance on most cells. It passes the gate only on move/search (0.82; 25 groups, exploratory).
-   - d512 leans on recency: 0.69–0.70 when the last mention is the answer vs 0.55–0.62 when it's the foil. Still above the shortcut's 0.5 even against recency.
+3. **No location task passes the screening gate in either model, and the screen doesn't separate state tracking from extracting the last placement.** *Corrected after review; the first version said d384 "doesn't do it" and that d512 passes on move/search.*
+   - **d384:** above chance on some cells (place/fact 0.62, place/search 0.66, move/fact 0.60) and below chance on others. That's exploratory, task-specific behavior, not "no location behavior". It's just nothing that passes this screen.
+   - **d512:** above chance on the first four levels, best on move/search (0.82). But in those levels the answer is always the last placement.
+   - **Where last mention and last placement both point to the foil, d512 drops below chance:** other_object 0.36/0.50, failed_move 0.28/0.36. Its choices agree with last placement more often (0.63–0.64) than with any state-tracking-compatible rule.
+   - The data fit a recency/last-placement heuristic better than tracking updates. They don't show which strategy the model uses.
 4. **The search query has its own confound.** d512 does well on move/search but is at chance on the simplest search cell (place/search, 0.48), while place/fact is 0.72. A plausible cause is TinyStories' lost-object trope: characters often "looked in the" wrong place first. This is the interface problem the plan warns about. The fact and search forms shouldn't be pooled.
 5. **What is solid behavior:** agreement with the nearest noun. On the conflicting cells, the nearest-noun prediction wins 86% (d384) and 70% (d512), and on matching cells both models are perfect. That's a robust, well-defined behavior with a known answer, which the plan allows as a failure-mechanism study.
 
@@ -128,8 +170,8 @@ Still open: held-out prepositions, preambles and longer distractor phrases; whet
 - **Effect of a noun:** mean of logit(were) − logit(was) with that noun plural minus singular, averaged over the other nouns; ± is the SE over groups.
 - **Ablations:** the head's output is replaced, at all positions or at the verb position only, in one of two ways:
   - *mean*: its per-position mean over a balanced reference set;
-  - *resample*: its output on a random reference prompt, averaged over 10 draws.
-  - The two ablations and both position choices agree within 0.1 everywhere, so the table shows mean ablation at all positions.
+  - *resample*: its output on a random reference prompt, 10 draws. Effects average the draws. Accuracy is the mean of each draw's accuracy, i.e. the expected accuracy under one random intervention; the first version took the sign of the draw-averaged margin, which is a different quantity (both are saved).
+  - **Agreement between the four variants (two ablations × two position choices):** within 0.07 for d384 and within 0.17 for d512, the largest gap being in *clause*. *Corrected: the first version said "within 0.1 everywhere".* The table shows mean ablation at all positions.
 
 **d384_l6, L4H2:**
 
@@ -151,14 +193,12 @@ Still open: held-out prepositions, preambles and longer distractor phrases; whet
   - About 1.0 of the subject effect survives ablation, so the head isn't the whole path.
 - **Not position 2:** in *clause*, where the subject sits at position 7, L4H2 still attends to it (0.39) and carries its number (+1.65).
 - **Not simply the first noun:** in *clause*, the earlier noun gets 0.12 attention, carries +0.35 through L4H2, and barely moves the verb (+0.28).
-- **Not the syntactic head of the subject phrase either:**
+- **The possessor counts too:**
   - In *possessive*, the verb is as sensitive to the possessor as to the head noun (+1.52 vs +1.59). L4H2 splits its attention evenly (0.28 / 0.26) and carries both (+1.09 / +0.91).
-  - Part of the possessor effect may come from the marker token, so this needs a marker-free control.
-  - The model, and the head, treat "boy's dogs" as two candidate nouns in the subject phrase, not as head plus modifier.
-- **Reading:**
-  - L4H2 behaves like "attend from the verb slot to the noun(s) of the current clause's subject phrase, before the prepositional phrase", and copies their number.
-  - It skips the subordinate-clause noun and the distractor. It does not pick out the syntactic head.
-  - This is level C (causal necessity at one site on two shifted templates), not yet M: the query/key features that make it skip the distractor and the clause noun aren't identified.
+  - This template also changes the marker ("'s" vs "'") with the possessor's number; the marker-free control is in the next section.
+- **Supported claim (bounded):** on these templates, L4H2 carries information about an earlier noun's number into the was/were decision. That includes the subject and a full-noun possessor; it largely excludes the distractor and the noun of a preceding clause.
+- **Competing, stronger hypothesis (not established):** a selector for the nouns of the main clause's subject phrase. These are three templates of one family each. They rule out "position 2" and "first noun" as complete explanations, but they don't test held-out constructions.
+- **Level C** (causal necessity at one site, on shifted templates), not M.
 
 **d512_l8, four heads jointly** (base / clause / possessive):
 - Subject effect clean: +2.97 / +2.60 / +1.66. After ablating the four heads: +0.84 / +0.80 / +0.61, a drop of 72% / 69% / 63%.
@@ -176,6 +216,7 @@ Still open: held-out prepositions, preambles and longer distractor phrases; whet
 - A linking label sits on the right edge of its constituent and points back to a *label* on an earlier token, not to a word. For example, "SUBJECT NOUN ARTICLE 3" sits on the noun, and the PP's label sits on its last noun.
 - So the state at a position by layer 4 can hold features about its neighbours.
 - That's why the tests below ask *which positions' states* carry a noun's number and what makes the head select a position. They don't assume a word is read at its own position.
+- The hyperdiagram labels are hypotheses that shaped these tests. Nothing below identifies an internal representation with a hyperdiagram label.
 
 **Templates added to `agreement_ablation.py`:**
 - *poss_irregular*: "The {child|children}'s {s} {p} the {d}", and the same with person/people. The marker is "'s" in both numbers.
@@ -192,7 +233,8 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
 
 **Possessor control.**
 - Possessor number counts without a marker change: "children's dogs" pushes toward *were* almost as much as "dogs" itself. L4H2 carries 84% of that (+1.21 → +0.19).
-- So the earlier possessive result is not a marker artifact. The model treats a full-noun possessor as a second candidate for the subject's number. A possessive pronoun's number (His/Their) barely counts.
+- So the earlier possessive result is not a marker artifact: a full-noun possessor's number moves the verb with the marker held constant.
+- A possessive pronoun's number (His/Their) has a small *net* effect, but it hides opposing contributions (value side, below).
 
 **Value side** (L4H2's value vector patched at one source position, with a donor that differs only in one noun's number):
 
@@ -203,9 +245,31 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
 | possessor f, poss_irregular | +0.56 | +0.11 ("'s") | ≤ 0.03 |
 | possessor f, poss_pronoun | +0.25 ("His") | −0.31 (at "cat") | 0 |
 
-- A noun's number enters the head mostly from the noun's own position, with a smaller copy on the next token. The next token is where a linking label would sit.
-- The pronoun case is the clearest "label near the word": the head reads the pronoun's number at the *following noun's* position, with the opposite sign.
-- The single-position value patches add up to less than the whole-head patch (base 1.25 vs 1.73). The rest comes from the subject's number also changing the attention pattern.
+- A noun's number enters the head mostly through the value at the noun's own position, with a smaller contribution from the next token. The next token is where a linking label would sit, but this test doesn't show what that contribution encodes.
+- **The pronoun shows two opposing contributions, not exclusion.** *Corrected: the first version's reading said pronoun possessors "don't get" the feature.*
+  - L4H2 gives the pronoun 0.25 attention.
+  - Its number enters with +0.25 through the pronoun's own value and −0.31 through the following noun's value, so the net effect is small (+0.16 in behavior).
+  - A small net influence can hide competing causal paths.
+
+**Value vs pattern at the verb position.**
+- *Corrected:* the first version said the gap between summed single-position value patches (1.25) and the whole-head patch (1.73) "comes from changing attention". Separate patches go through nonlinear downstream layers, so they don't have to add, and that gap isn't a decomposition.
+- The head's output at the verb is (pattern row) × (values). We patched, at that position only:
+  - the donor's values with the base pattern (*value-only*);
+  - the donor's pattern with the base values (*pattern-only*);
+  - both.
+  - Interaction = both − value-only − pattern-only.
+
+| d384_l6 L4H2, subject number | value-only | pattern-only | both (verb position) | interaction | whole head, all positions |
+|---|---|---|---|---|---|
+| base | +1.29 | −0.10 | +1.77 | +0.58 | +1.73 |
+| clause | +1.32 | −0.10 | +1.67 | +0.45 | +1.65 |
+| possessive | +0.61 | −0.10 | +0.93 | +0.42 | +0.91 |
+| poss_irregular | +0.74 | −0.18 | +1.05 | +0.49 | +1.03 |
+
+- **Patching the verb position alone reproduces the whole-head effect** (within 0.04). The head's influence on this decision goes through its output at the verb position.
+- **The carried number is mostly in the values.** A changed pattern alone does nothing useful (−0.10 to −0.18).
+- **A quarter to a third of the effect is interaction.** Donor values count for more when they're attended with the donor's own pattern, so routing and content aren't separable here.
+- d512's L4H1 and L5H1 show the same structure, with smaller interactions (+0.07 to +0.40).
 
 **Key side:** what makes L4H2 attend to s and not d or the clause noun.
 - The head's input residual is an exact sum of the token embedding, the position embedding, and each earlier head and MLP (tested).
@@ -219,24 +283,37 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
 | clause, s ↔ clause noun f | −0.26 (flips) | +0.00 | +0.01 | L1H5 −0.17, L0 MLP −0.08, L3H5 +0.07 |
 | poss_irregular, s ↔ f | −0.04 (keys look alike) | +0.00 | −0.01 | components cancel |
 
-- **Selection is by contextual state, not by the word or its position.** Swapping the whole layer-4 state between subject and distractor moves the attention with it. Swapping only the token embedding or only the position embedding does nothing.
-- So L4H2 keys on features that layers 0–3 wrote at each position: labels, in your terms.
-- These features are distributed. No single component moves attention by more than 0.17. The MLPs in blocks 2–3 and heads L2H3, L2H0 and L3H2 mark the subject position; L1H5 pulls the other way.
-- The clause noun is rejected by different components (L1H5, the block-0 MLP) than the distractor (the block 2–3 MLPs).
-- The possessor and the head noun get near-identical keys. That matches the behavior: the model has no "head of the noun phrase" feature that this head can see.
+- **The whole-residual swap is a check on the intervention, not a finding.** *Corrected: the first version read the flip as evidence about what the keys encode.* Swapping complete states swaps the keys, and with the query fixed, attention follows by construction.
+- **The component swaps carry the information.** Selection depends on contextual representations produced by layers 0–3:
+  - The MLPs in blocks 2–3 and heads L2H3, L2H0 and L3H2 push toward the subject position; L1H5 pushes the other way. No single component moves attention by more than 0.17.
+  - The clause noun and the distractor are separated from the subject by partly different components: L1H5 and the block-0 MLP for the clause noun, the block 2–3 MLPs for the distractor.
+- **What this doesn't exclude:** swapping the direct token or position embeddings has no effect, but lexical or positional information already transformed by earlier layers remains a candidate. Calling these representations "subject-phrase" features would need role and position varied independently, a direction fitted on discovery data, and transfer to held-out constructions.
+- **Key similarity.** *Corrected: the first version said possessor and head noun get "near-identical keys" and inferred there's no "head of the noun phrase" feature; that analysis measured attention, not keys.*
+  - Measured directly, key cosines are 0.98 for *every* pair of roles, including subject vs distractor, which get very different attention. So cosine is dominated by a shared component and is uninformative here.
+  - The query-key score difference is informative:
+    - subject − distractor: +2.37 ± 1.14 (mean ± SD over items, base);
+    - possessor − subject: +0.13 ± 1.14 (*possessive*) and −0.12 ± 1.06 (*poss_irregular*).
+  - Narrower finding: on these templates, the verb's query doesn't distinguish possessor from head noun *on average*. Item-level differences are large, so a distinguishing feature isn't ruled out.
 
 **Query side:** mean-ablating any one component inside the verb position's query changes attention by ≤ 0.02. That's the same per-position-mean limitation, so the query isn't tested yet.
 
 **d512_l8:**
-- **L5H1** behaves like d384's L4H2. Swapping the whole state between s and d moves 0.43 of attention; the token and position embeddings move none.
-- **L4H1** splits attention between the subject and the current token. In the possessive templates its keys at s and d look alike: a whole-state swap moves only 0.01–0.03.
+- **L5H1** has a selection profile like d384's L4H2: subject 0.49, distractor 0.06; a subject − distractor score gap of +2.37 ± 1.04. Swapping the token or position embedding moves none of it.
+- **L4H1** splits attention between the subject and the current token. It carries the distractor's number as well as the subject's (value-only +0.49 vs +0.83 in base).
 - In both heads the selection again comes from contextual components, mainly the block 2–3 MLPs and L2H1/L2H4, not from either embedding.
 
-**Reading:**
-- L4H2 selects positions whose state carries a "noun in the main subject phrase, before the PP" feature. That feature is built by several components in layers 0–3.
-- The verb then reads the number stored in those positions' states.
-- A full-noun possessor gets the same feature as the head noun, so it competes. A pronoun possessor and a subordinate-clause noun don't.
-- The candidate is now one level more specific, but it's still level C: the features are identified only as sums of components, not as named directions.
+**Reading** (narrowed after review):
+- **Supported on these templates:**
+  - L4H2 carries earlier nouns' number into the was/were decision at the verb position, mostly through its values, with an interaction with its attention pattern.
+  - Which positions it reads depends on contextual representations built by several layer 0–3 components, not on the direct token or position embedding.
+  - A full-noun possessor's number enters about as strongly as the head noun's, with the marker held constant.
+  - A pronoun possessor's number enters through two opposing paths.
+  - A preceding clause's noun and the distractor are mostly not read.
+- **Hypotheses, not findings:**
+  - that the selection feature is a "subject-phrase noun" feature;
+  - that it corresponds to a hyperdiagram label;
+  - that the model lacks a head-of-phrase distinction.
+- **Level C:** components are identified as sums of layer outputs, not as named directions, and nothing is yet confirmed on held-out data.
 
 ## Decisions / next
 
@@ -246,12 +323,24 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
   2. the singular/plural baseline bias at the verb, measured by the margin after the noun alone ("The dogs" → were);
   3. relative clauses only if (1) passes.
 - **The first mechanism target for validating the tooling: nearest-noun (attraction) agreement in d384_l6.** It's robust, and the answer is known, so it tests the hooks and patching on a mechanism we can check. It's labeled as a study of the model's actual rule, not of structural agreement.
-- **Location:** d512_l8 move/fact and move/search are worth expanding to 100+ groups with new templates. d384_l6 has no location behavior to study at this scale, so it's a capability boundary, not a mechanism comparison. That matters for E1: E1 runs are d384_l6, so a location effect would have to show up as E1 rising above chance.
+- **Location:** the screen has to be redesigned before any state-tracking claim. The plan:
+  - generate answers from an executable world model;
+  - add multiple objects, moves of irrelevant objects and no-op events;
+  - query objects whose latest relevant update isn't the final event;
+  - score all four shortcuts in every cell.
+- No location task passes the corrected gate in either model. That's "nothing passed this screen", not a capability boundary. An E1 location claim needs the redesigned screen.
 - **Step 3 is done:** hooks and the patching harness are built and tested, and a first sweep has run (above).
 - **Attraction study, done:**
   - the L4H2 ablation and the position-2 / first-noun tests;
   - the marker-free possessor control and the L4H2 value/key analysis (above).
-- **Attraction study, next:**
-  1. name the key feature: fit a direction separating subject from distractor keys on one template, check it on a held-out template, then test it with DAS or steering. Query side: a swap test between the verb and a non-verb position;
-  2. test whether the per-item ratio of local to transported signal predicts errors;
-  3. replicate on held-out prepositions, preambles and longer distractor phrases.
+- **Attraction study, next:** turn this into a frozen, held-out-confirmed explanation before extending it.
+  - **Data:** everything in this report is discovery data. Development and sealed confirmation sets hold out whole template families and noun-role combinations.
+  - **Freeze first:** the primary claim, metric, components and exclusions.
+  - **Controls:**
+    - noun-only and distance-without-attractor controls;
+    - same-number donors, unrelated-head and equal-magnitude controls;
+    - collateral effects on unrelated continuations;
+    - effects reported separately for correct and incorrect trials.
+  - **Directions:**
+    - fit candidate directions on discovery data and choose their capacity on development;
+    - test transfer against lexical/position baselines and random equal-rank subspaces.
