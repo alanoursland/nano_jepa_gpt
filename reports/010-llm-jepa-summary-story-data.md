@@ -79,55 +79,67 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
 
 **One evaluation wrinkle:** both paired arms learn that a story is followed by `\nSummary:`, not EOT. On story-only val they pay for that at each story's EOT target. The fair CE comparison for LLM-JEPA is therefore against E0-paired, which shares the handicap, and not against E0.
 
-## Pilot (2026-11-08): severe concentration, but pairs stay distinguishable
+## Pilots (2026-11-08): severe concentration, surviving pair information
 
-*Corrected after review. The first version called this "collapse" and said the term carried no pair information; the diagnostics below show that was wrong. The pilots were also rerun once, to keep their checkpoints, so the numbers here are from the saved runs.*
+*Corrected after two reviews.*
+- *The first version called this "collapse" and said the term carried no pair information. The diagnostics show that was wrong.*
+- *The pilots were rerun once, to keep their checkpoints, so all numbers are from the saved runs.*
+- *The first diagnostics also gave the E0-paired baseline unseeded random `[PRED]` embeddings and lived in an untracked script. They are replaced by `llmjepa_diag.py` (tracked), with a fixed seed for the baseline's `[PRED]` and a read-out that uses no `[PRED]` at all.*
 
-- **Runs:** 300 steps each of E0-paired (`--data paired`) and LLM-JEPA (`--data paired --aux llmjepa`, λ = 1, k = 2, no stop-gradient), seed 0, in `runs/011/pilot_*`.
-- **Diagnostics** (no training): `runs/011/jepa_cos_check.py`, then `python runs/011/jepa_diag.py pilot_pairedauxnone pilot_pairedauxllmjepa` → `runs/011/jepa_diag.json`, on 1,024 fit pairs that fit the window.
+**Runs** (300 steps each, seed 0, k = 2, no stop-gradient; `runs/011/pilot_*`):
+- **E0-paired:** `--data paired`.
+- **LLM-JEPA, first read-out:** `--data paired --aux llmjepa --lam 1 --jepa-read last`. The prediction is read at the last `[PRED]`, and the summary at its last token.
+- **LLM-JEPA, authors' read-out:** `--jepa-read end`, now the default. Each view is closed with an EOT and read there, as in the authors' `finetune.py`, where a view's last token is the end-of-turn token. Run at λ = 1 and λ = 0.1 (their command-line default).
+  - Tests check the closing EOT positions, compare the read-out with a hand-built sequence, and check that padding doesn't change it.
 
-**Cost:**
-- `train_s` is 52.9 s against 25.5 s, i.e. **+107%**, in line with the paper's "2-fold".
+**Diagnostics** (no training): `python llmjepa_diag.py --out diag_v3 pilot_pairedauxnone:last pilot_pairedauxnone:end pilot_pairedauxllmjepa pilot_llmjepa_end_l1 pilot_llmjepa_end_l0.1` → `runs/011/diag_v3.json`, kept in `reports/010-data/diag_v3.json`.
+- **Data:** the same 1,024 fit pairs for every checkpoint. These are *training* pairs, from one pilot seed, so this is not held-out evidence.
+- **Retrieval** asks whether each story embedding ranks its own summary first among the 1,024 (chance 0.001 top-1, 0.01 top-10), after subtracting the batch mean ("centered").
+- **Three story read-outs:**
+  - *pred:* as in training. The E0-paired baseline has no trained `[PRED]`, so it gets freshly initialized ones with a fixed seed: a random read-out, not a trained one.
+  - *eot:* EOT + story + EOT, with no `[PRED]`, read at the closing EOT. It's identical for every checkpoint, so it's the controlled comparison.
+  - *last:* the story's own last token.
+
+**Cost and CE at step 300:**
+- `train_s` per 300 steps is 52.9 s (λ = 1, first read-out), 51.1 s (λ = 1) and 51.9 s (λ = 0.1), against 25.5 s for E0-paired: about 2×, in line with the paper.
 - GPU peak is 7.8 GB.
-- A full one-epoch run would be about 50 min.
-- Tune CE at step 300 is 3.083 against 3.048.
+- Tune CE is 3.083, 3.072 and 3.052 respectively, against 3.048.
 
-**What the JEPA term does after 300 steps:**
+| checkpoint | raw cos, matched / shuffled (pred) | off-mean share of the avg squared norm, story pred / summary | centered eff. rank, story pred / summary | retrieval top-1, raw (pred) | **centered top-1 / top-10: pred** | **centered top-1 / top-10: eot (no [PRED])** | centered top-1: last |
+|---|---|---|---|---|---|---|---|
+| E0-paired, read as "last" | 0.07 / −0.02 | 0.51 / 0.18 | 31 / 24 | 0.03 | 0.13 / 0.43 (random [PRED]) | 0.15 / 0.44 | 0.14 |
+| E0-paired, read as "end" | 0.87 / 0.80 | 0.16 / 0.09 | 13 / 23 | 0.04 | 0.16 / 0.43 (random [PRED]) | 0.15 / 0.44 | 0.11 |
+| LLM-JEPA λ = 1, first read-out | 0.999 / 0.999 | 0.0009 / 0.0011 | 32 / 37 | 0.09 | 0.17 / 0.47 | 0.10 / 0.34 | 0.08 |
+| **LLM-JEPA λ = 1, authors' read-out** | 0.999 / 0.999 | 0.0012 / 0.0007 | 23 / 30 | 0.22 | **0.30 / 0.63** | **0.30 / 0.64** | 0.08 |
+| **LLM-JEPA λ = 0.1, authors' read-out** | 0.996 / 0.993 | 0.0066 / 0.0053 | 20 / 25 | 0.16 | **0.23 / 0.58** | **0.19 / 0.51** | 0.12 |
 
-| | E0-paired | LLM-JEPA |
-|---|---|---|
-| JEPA loss (1 − cos), training EMA | — | 0.0026 |
-| raw cosine: matched / shuffled pairs | 0.09 / −0.01 | 0.999 / 0.999 |
-| **batch-centered cosine: matched / shuffled** | 0.35 / −0.00 | **0.40 / −0.00** |
-| share of squared norm off the batch mean (story prediction / summary) | 0.54 / 0.18 | **0.0009 / 0.0010** |
-| effective rank of the centered embeddings (story / summary) | 35 / 23 | 33 / 38 |
-| retrieval, raw cosine: top-1 / top-10 of 1,024 (chance 0.001 / 0.01) | 0.03 / 0.14 | 0.10 / 0.32 |
-| **retrieval, centered: top-1 / top-10** | 0.13 / 0.46 | **0.17 / 0.47** |
-| retrieval, centered, using the story's last token instead of `[PRED]` | 0.14 / 0.43 | 0.07 / 0.27 |
+**Reading.**
+- **No complete collapse, but severe concentration.**
+  - With the JEPA term, 99.9% (λ = 1) or 99.3% (λ = 0.1) of the *average* squared norm of the embeddings is the shared batch mean. So raw cosine is about 0.99+ for matched and shuffled pairs alike.
+  - The low raw loss largely reflects this shared-direction alignment; it does not establish strong pair discrimination.
+  - What remains after centering does discriminate pairs: centered cosine is 0.39–0.55 matched against 0.00 shuffled.
+- **With the authors' read-out, the term improves retrieval on these sampled fit pairs over E0-paired.** That's 300 steps of one seed. It says nothing yet about held-out pairs, generalization, or language modeling.
+  - On the controlled no-`[PRED]` read-out, centered top-1 is 0.30 (λ = 1) and 0.19 (λ = 0.1), against 0.15.
+  - The gain doesn't depend on the trained-vs-random `[PRED]` asymmetry: at λ = 1 the no-`[PRED]` read-out does as well as the trained `[PRED]` one.
+- **With the first read-out the term didn't help on the controlled read-out:** 0.10 against 0.15. Only its own trained `[PRED]` reached 0.17.
+- **The story's own last token gets worse with the term** (0.08–0.12 against 0.11–0.14). The alignment sits at the read-out position, not throughout the story's states.
+- **Residual effective rank changes in both directions.** For the first read-out, the story prediction's barely changes (31 → 32), while the summary's rises (24 → 37). With the authors' read-out, the prediction's is 20–23 against 13 for the baseline read the same way, and the summary's 25–30 against 23. It isn't uniformly lower or higher.
+- **Why the shared direction dominates is a hypothesis, not established.** 99.91% of summaries end with "." before the closing EOT, so their read-out states may share a component, and gradient into both views makes that cheap. Predicting the same next token doesn't require identical states, and this isn't tested.
 
-- **Severe directional concentration.** In LLM-JEPA, 99.9% of each embedding's squared norm is one shared mean direction. So raw cosine is about 0.999 for every pair, matched or not, and the raw loss value says almost nothing.
-- **The rest still discriminates pairs.**
-  - After removing the batch mean, matched pairs score cosine 0.40 against 0.00 for shuffled.
-  - The story's prediction retrieves its own summary out of 1,024 at 17% top-1, against 13% for E0-paired at the same read-out.
-  - So the term has learned some alignment. It lives in a tiny residual, but the residual's effective rank (33–38) is no lower than the baseline's.
-- **The alignment is carried by the `[PRED]` read-out.** In LLM-JEPA, the story's own last token retrieves worse than in E0-paired (0.07 against 0.14 top-1).
-- **Why the shared direction dominates is a hypothesis, not established.** Nearly every summary ends with "." (99.91%), so the summary read-out position always predicts EOT next; that may favor a shared component, and gradient into both views makes it cheap to grow. But predicting the same next token doesn't require identical states, and that isn't tested here.
-- **What follows for the raw cosine loss:** it is at about 0.003 with almost all of it in the shared direction. If anything, the gradient left for improving pair alignment is small. That's a reason to watch centered retrieval, not the loss, during training.
-
-**Fidelity to the authors' implementation** (`rbalestr-lab/llm-jepa`, `finetune.py`, read 2026-11-08):
+**Fidelity to the authors' implementation** (`rbalestr-lab/llm-jepa`, `finetune.py`, read through a fetch on 2026-11-08; a reviewer could not retrieve it independently):
 - **Matches:**
   - cosine loss, `1 − mean(cos)`;
   - no stop-gradient on either view;
-  - each view encoded as its own sequence starting at position 0 (no position IDs are passed);
+  - each view encoded as its own sequence starting at position 0;
   - predictor tokens are new, separately learned embeddings appended to the source view;
-  - CE on the paired text.
+  - CE on the paired text;
+  - and now the read-out at each view's closing end token.
 - **Differs:**
-  - **The read-out position.** They take the hidden state at each view's last non-pad token, which is the chat template's end-of-turn token. For the source view that comes after the predictor tokens. Here the read-out is the last `[PRED]` itself, and the summary's final ".".
-  - **The views are wrapped in a chat template.** Here a view is EOT + text.
-  - **λ:** their command-line default is 0.1, while the paper's tuned values are 0.5–4 (pretraining: 0.5 and 2). The pilot used 1.
-- **The paper also trained from scratch,** on NL-RX and paraphrases, so "pretrained vs from scratch" can't explain the difference by itself. The dataset, model size, view format and read-out all differ here.
+  - the views are not wrapped in a chat template (here a view is EOT + text + EOT);
+  - λ = 1 is the paper's typical value, while their command-line default is 0.1. Both were piloted.
+- **The paper also trained from scratch,** on NL-RX and paraphrases, so "pretrained vs from scratch" can't explain differences by itself. The dataset, model size and view format all differ here.
 
-**Next, before changing the objective:**
-1. **Match the read-out to the authors' code:** append an end token after the `[PRED]` tokens and after the summary, and read there.
-2. **Repeat the pilot and these diagnostics,** adding a run at λ = 0.1 (their default).
-3. **Only if pair discrimination still doesn't improve over E0-paired** is an anti-collapse variant (VICReg / SIGReg) a justified next experiment, and it would be reported as a departure from the published construction.
+**Next (options, chosen by the evidence):**
+1. **A held-out alignment set:** val stories that have a summary in TinyStoriesInstruct, excluding the ones val shares with fit. The same diagnostics on those pairs.
+2. **Full one-epoch runs** of E0-paired and LLM-JEPA with the authors' read-out (about 25 and 50 min), then probes, CE, and held-out retrieval.
+3. **An anti-collapse variant** (VICReg / SIGReg), as a labeled departure from the published construction, if the concentration turns out to limit discrimination.

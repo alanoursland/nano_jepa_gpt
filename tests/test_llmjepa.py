@@ -21,7 +21,7 @@ def _t(*xs):
 
 def test_views_are_eot_plus_story_and_summary():
     _, _, stream, pairs = _setup()
-    S, ls, M, lm = batch_views(stream, pairs, [0, 1], 2)
+    S, ls, M, lm = batch_views(stream, pairs, [0, 1], 2, end=False)
     assert S.shape == (2, 4 + 2) and list(ls) == [4, 3]
     assert list(S[0, :4]) == [0, 1, 2, 3] and list(S[1, :3]) == [0, 4, 5]
     assert list(lm) == [3, 4] and list(M[0, :3]) == [0, 6, 7] and list(M[1]) == [0, 8, 9, 10]
@@ -29,26 +29,26 @@ def test_views_are_eot_plus_story_and_summary():
 
 def test_prediction_reads_last_pred_token_and_ignores_padding():
     m, pred, stream, pairs = _setup(k=2)
-    S, ls, M, lm = _t(*batch_views(stream, pairs, [0, 1], 2))
-    both = llmjepa_loss(m, pred, S, ls, M, lm)
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0, 1], 2, end=False))
+    both = llmjepa_loss(m, pred, S, ls, M, lm, end=False)
     # row 1 alone (no padding): build its sequence by hand and read the hidden at the last [PRED]
     emb = torch.cat([m.tok(torch.tensor([[0, 4, 5]])), pred.weight[None]], 1)
     _, h = m(torch.zeros(1, 5, dtype=torch.long), return_hidden=True, embeds=emb)
     _, hs = m(torch.tensor([[0, 8, 9, 10]]), return_hidden=True)
     one = 1 - torch.nn.functional.cosine_similarity(h[0, 4], hs[0, 3], dim=0)
-    S1, ls1, M1, lm1 = _t(*batch_views(stream, pairs, [1], 2))
-    assert torch.allclose(llmjepa_loss(m, pred, S1, ls1, M1, lm1), one, atol=1e-6)
-    S0, ls0, M0, lm0 = _t(*batch_views(stream, pairs, [0], 2))
-    assert torch.allclose(both, (llmjepa_loss(m, pred, S0, ls0, M0, lm0) + one) / 2, atol=1e-6)
+    S1, ls1, M1, lm1 = _t(*batch_views(stream, pairs, [1], 2, end=False))
+    assert torch.allclose(llmjepa_loss(m, pred, S1, ls1, M1, lm1, end=False), one, atol=1e-6)
+    S0, ls0, M0, lm0 = _t(*batch_views(stream, pairs, [0], 2, end=False))
+    assert torch.allclose(both, (llmjepa_loss(m, pred, S0, ls0, M0, lm0, end=False) + one) / 2, atol=1e-6)
 
 
 def test_k0_is_identity_predictor():
     m, pred, stream, pairs = _setup(k=0)
-    S, ls, M, lm = _t(*batch_views(stream, pairs, [0], 0))
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0], 0, end=False))
     _, h = m(torch.tensor([[0, 1, 2, 3]]), return_hidden=True)
     _, hs = m(torch.tensor([[0, 6, 7]]), return_hidden=True)
     ref = 1 - torch.nn.functional.cosine_similarity(h[0, 3], hs[0, 2], dim=0)
-    assert torch.allclose(llmjepa_loss(m, pred, S, ls, M, lm), ref, atol=1e-6)
+    assert torch.allclose(llmjepa_loss(m, pred, S, ls, M, lm, end=False), ref, atol=1e-6)
 
 
 def test_stop_gradient_option():
@@ -67,4 +67,32 @@ def test_eligible_pairs_respect_truncation_and_window():
     _, _, stream, pairs = _setup()
     assert list(eligible_pairs(pairs, len(stream), 2, 16)) == [0, 1]
     assert list(eligible_pairs(pairs, 11, 2, 16)) == [0]  # pair 1's summary ends at 12, past the cut
-    assert list(eligible_pairs(pairs, len(stream), 2, 5)) == [1]  # pair 0's story view needs 1 + 3 + 2 = 6
+    assert list(eligible_pairs(pairs, len(stream), 2, 5, end=False)) == [1]  # pair 0's story view needs 1 + 3 + 2 = 6
+    assert list(eligible_pairs(pairs, len(stream), 2, 6)) == [1]  # with the closing EOT: 7 and 6
+
+
+def test_end_readout_closes_each_view_with_eot():
+    m, pred, stream, pairs = _setup(k=2)
+    S, ls, M, lm = batch_views(stream, pairs, [0, 1], 2)
+    assert S.shape == (2, 4 + 2 + 1) and S[0, 6] == 0 and S[1, 5] == 0  # EOT after the two [PRED] slots
+    assert M.shape == (2, 4 + 1) and M[0, 3] == 0 and M[1, 4] == 0
+    # row 1 by hand: EOT 4 5 [P1] [P2] EOT, read at the closing EOT; summary EOT 8 9 10 EOT, read at its EOT
+    emb = torch.cat([m.tok(torch.tensor([[0, 4, 5]])), pred.weight[None], m.tok(torch.tensor([[0]]))], 1)
+    _, h = m(torch.zeros(1, 6, dtype=torch.long), return_hidden=True, embeds=emb)
+    _, hs = m(torch.tensor([[0, 8, 9, 10, 0]]), return_hidden=True)
+    ref = 1 - torch.nn.functional.cosine_similarity(h[0, 5], hs[0, 4], dim=0)
+    S1, ls1, M1, lm1 = _t(*batch_views(stream, pairs, [1], 2))
+    assert torch.allclose(llmjepa_loss(m, pred, S1, ls1, M1, lm1), ref, atol=1e-6)
+    St, lst, Mt, lmt = _t(S, ls, M, lm)  # padding in a batch doesn't change row 1
+    S0, ls0, M0, lm0 = _t(*batch_views(stream, pairs, [0], 2))
+    both = llmjepa_loss(m, pred, St, lst, Mt, lmt)
+    assert torch.allclose(both, (llmjepa_loss(m, pred, S0, ls0, M0, lm0) + ref) / 2, atol=1e-6)
+
+
+def test_eligible_pairs_drop_overlong_summary():
+    _, _, stream, pairs = _setup()
+    # pair 1's summary view is EOT + 3 tokens + closing EOT = 5; pair 0's is 4; stories need 7 and 6
+    assert list(eligible_pairs(pairs, len(stream), 0, 4)) == []  # pair 1 summary 5 > 4; pair 0 story 1 + 3 + 1 = 5 > 4
+    p = {k: v.copy() for k, v in pairs.items()}
+    p["sum_hi"][0] = p["sum_lo"][0] + 10  # make pair 0's summary too long for a window of 8
+    assert list(eligible_pairs(p, 100, 2, 8)) == [1]

@@ -92,6 +92,8 @@ def main():
     ap.add_argument("--jepa-k", type=int, default=2, help="llmjepa: number of [PRED] tokens")
     ap.add_argument("--jepa-batch", type=int, default=64, help="llmjepa: story-summary pairs per step")
     ap.add_argument("--jepa-sg", action="store_true", help="llmjepa: stop-gradient on the summary embedding")
+    ap.add_argument("--jepa-read", choices=["end", "last"], default="end",
+                    help="llmjepa: read at a closing EOT after each view (authors' code) or at the last [PRED] / summary token")
     ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
     ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
@@ -118,7 +120,8 @@ def main():
     if args.fit_tokens:
         fit = fit[: args.fit_tokens]
     if args.aux == "llmjepa":  # after truncation, so every pair lies inside the retained stream
-        jepa_rows = eligible_pairs(pairs, len(fit), args.jepa_k, args.block_size)
+        jepa_end = args.jepa_read == "end"
+        jepa_rows = eligible_pairs(pairs, len(fit), args.jepa_k, args.block_size, jepa_end)
     tune, val = data.load_tokens("tune", V), data.load_tokens("val", V)
     T, B = args.block_size, args.batch
     total = max(1, int(args.epochs * len(fit) / (B * T)))
@@ -185,10 +188,10 @@ def main():
                 elif args.aux == "mtp":
                     l_h, l_kl = mtp_loss(model, dyn, tok, h, args.mtp_k), torch.zeros((), device=dev)
                 else:  # llmjepa
-                    S, ls, M, lm = batch_views(fit, pairs, jepa_rows[jrng.integers(len(jepa_rows), size=args.jepa_batch)], args.jepa_k)
+                    S, ls, M, lm = batch_views(fit, pairs, jepa_rows[jrng.integers(len(jepa_rows), size=args.jepa_batch)], args.jepa_k, jepa_end)
                     S, M = (torch.from_numpy(x).to(dev) for x in (S, M))
                     ls, lm = (torch.from_numpy(x).to(dev) for x in (ls, lm))
-                    l_h, l_kl = llmjepa_loss(model, dyn, S, ls, M, lm, args.jepa_sg), torch.zeros((), device=dev)
+                    l_h, l_kl = llmjepa_loss(model, dyn, S, ls, M, lm, args.jepa_sg, jepa_end), torch.zeros((), device=dev)
         ce = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
         loss = ce if dyn is None else ce + args.lam * l_h + lam_kl * l_kl
         opt.zero_grad(set_to_none=True)
