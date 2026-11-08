@@ -243,7 +243,7 @@ Selected weight decay:
 
 ### Compute matching (2026-11-07, after a second review)
 
-- **The budget is the number of training tokens: one epoch of fit, 14,678 steps × 32,768 tokens.** Every E1 arm trains on exactly that, so "same data" is exact.
+- **The budget is the number of training targets: 14,678 steps × 32,768 tokens, approximately one corpus-equivalent budget.** Windows are sampled with replacement, so this is not a complete pass in which every fit token appears once. At this budget, matched seeds use the same sampled batches across arms.
 - **Each arm's extra cost is measured, not estimated:**
   - `train_s` is optimizer-step time only;
   - `wall_s` is the whole loop, including monitoring evals and checkpoints;
@@ -321,7 +321,7 @@ Selected weight decay:
   - promising, but not a claim until seeds 1 and 2.
 - **λ = 0.1 at layer 6 (secondary):**
   - large gains, far beyond seed noise: fut_8 +0.077 (+28%), to_end +0.072;
-  - fut_1 is unchanged (3.640 vs 3.653), so the last layer gains information about the further future without losing next-token information;
+  - next-token probe performance is similar but slightly lower (fut_1 3.640 vs 3.653), while future-token probe performance improves; this does not establish that next-token information is unchanged or lost;
   - this is the expected place, since the loss acts on the final hidden state.
 - **λ = 1 shifts the representation further,** with fut_8 +0.097 at L4 and +0.191 at L6.
   - Its effective rank at L6 drops from 333 to 290, the compactness NextLat reports.
@@ -343,7 +343,7 @@ Selected weight decay:
 - **Runs:**
   - `python train.py --name nextlat_l0.1_s<k> --aux nextlat --lam 0.1 --seed <k> --run-dir 010` for k = 1, 2;
   - `python probes.py --ckpt-dir runs/010 --models nextlat_l0.1_s1 nextlat_l0.1_s2 --random-init --tag v2_nextlat_l0.1_s12` → `runs/008/probes_v2_nextlat_l0.1_s12.json`.
-- **Budget:** both arms train for **one epoch of fit** (481M tokens) and see the same batches seed for seed. Neither is converged.
+- **Budget:** both arms train for **one corpus-equivalent budget** (approximately 481M training targets) and see the same sampled batches seed for seed. Random windows are sampled with replacement; individual fit positions can repeat or remain unseen. These are fixed-budget endpoints, not demonstrated convergence points.
 
 **Language modeling** (nats/token, mean ± SD over 3 seeds):
 
@@ -378,17 +378,17 @@ NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.
 **Against criterion v3:** both primary metrics improve by more than 2 SE (3.1 and 3.2), and CE is no worse. So NextLat λ = 0.1 meets the criterion: **more future-predictive linear information at layer 4, at equal data and no CE cost.** With 3 seeds this is exploratory until it replicates with new seeds.
 
 **Reading.**
-- **The effect grows with horizon and with depth.**
-  - At L4, fut_1 is unchanged and the gain shows from fut_2 on.
-  - At L6 it's large and very consistent across seeds: fut_8 +27%, to_end +35% over E0.
-  - At L6, next-token information drops slightly (fut_1 −0.012) while information 2–16 tokens ahead rises a lot, so the last layer trades a little "next token" for much more "what comes later".
-- **The latent loss acts only on the final layer, yet the gain reaches layer 4.** So it's not only a change in the last layer's readout.
+- **Future-token probe improvements extend across horizons 2–16 and are larger at L6 than L4.**
+  - At L4, fut_1 is similar and gains appear from fut_2 on. The gains do not increase monotonically with horizon: at L6 they are +0.220, +0.138, +0.076 and +0.024 nats for horizons 2, 4, 8 and 16.
+  - At L6 the effects are consistent across seeds: fut_8 gain over the label prior increases by 27%, and to_end R² above the position baseline increases by 35%. These are relative changes in the probe metrics, not equivalent increases in model accuracy or reasoning ability.
+  - The L6 next-token probe gain decreases slightly (fut_1 −0.012), while future-token probe gains increase. This establishes a difference in performance under the specified linear probes, not a loss of next-token information; the model's own next-token loss improves slightly.
+- **The latent loss is attached to the final hidden state, and its gradients propagate through earlier layers.** The L4 results show an upstream representation change as well as a final-layer change; attachment at the final layer does not restrict learning to that layer.
 
 **What this doesn't establish:**
 - **Latent prediction specifically:** the multi-token-prediction control could give the same gain.
 - **Equal compute:** NextLat used 37% more `train_s`. A CE-only E0 trained for 1.37× the steps is the same-compute comparison.
 - **Better story state:** these are linear probes; "the model uses this information" needs an intervention test.
-- **Longer training:** all of this is after one epoch.
+- **Longer training or a learning trajectory:** these comparisons are at one corpus-equivalent budget. Probes at multiple training checkpoints and longer runs are needed to determine whether the difference emerges earlier, persists, or disappears with further training.
 
 **Next:** the multi-token-prediction control (3 seeds), then the compute-matched E0 (3 seeds).
 
