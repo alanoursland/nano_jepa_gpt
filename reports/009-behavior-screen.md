@@ -92,7 +92,7 @@ Accuracy [95% group-bootstrap interval], mean margin in nats.
 - **No location cell passes in either model.** The best shortcut is 1.00 in every cell and 0.83 pooled.
   - *Corrected:* within a cell this can't happen by construction, so it shows the cells are uninformative, not that the models lack the ability.
   - Pooled over all six levels the gate is passable, since no fixed shortcut exceeds 0.83. Neither model reaches it: lower bounds are 0.42 and 0.54.
-- **The first four levels are unchanged.** They are the same items and the same scores; the new levels are generated after them.
+- **The first four levels are unchanged.** They are the same items with effectively unchanged scores (58 d512 margins moved by at most 1.2e-5, no choice flipped); the new levels are generated after them.
 
 Location accuracy pooled over all six levels, by whether the last-mentioned container is the answer or the foil. The added levels always put the last mention on the foil, so the "foil" row changed from the first version.
 
@@ -101,7 +101,7 @@ Location accuracy pooled over all six levels, by whether the last-mentioned cont
 | recency on answer | 0.54 | 0.51 | 0.69 | 0.70 |
 | recency on foil | 0.41 | 0.41 | 0.47 | 0.54 |
 
-How often each model's chosen continuation equals each shortcut's prediction, over all location items. Chance is about 0.5; a model that followed one shortcut exactly would score 1.00 for it.
+How often each model's chosen continuation equals each shortcut's prediction, over all location items. A random binary chooser scores 0.5, except for first placement, where it scores 5/12 ≈ 0.42 because one item in six has neither candidate as its prediction. A model that followed one shortcut exactly would score 1.00 for it.
 - *Corrected:* the first version counted a shortcut as agreeing whenever both were wrong, even when the shortcut named a third container.
 - First placement names a container that is neither candidate on 17% of items (all of two_moves); those items count as disagreement.
 
@@ -346,14 +346,26 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
 - **Attraction study, done:**
   - the L4H2 ablation and the position-2 / first-noun tests;
   - the marker-free possessor control and the L4H2 value/key analysis (above).
-- **Attraction study, next:** turn this into a frozen, held-out-confirmed explanation before extending it.
-  - **Data:** everything in this report is discovery data. Development and sealed confirmation sets hold out new vocabulary and new constructions; see the draft protocol for what is and isn't held out.
-  - **Freeze first:** the primary claim, metric, components and exclusions.
-  - **Controls:**
-    - noun-only and distance-without-attractor controls;
-    - same-number donors, unrelated-head and equal-magnitude controls;
-    - collateral effects on unrelated continuations;
-    - effects reported separately for correct and incorrect trials.
-  - **Directions:**
-    - fit candidate directions on discovery data and choose their capacity on development;
-    - test transfer against lexical/position baselines and random equal-rank subspaces.
+- **Attraction study, next:** our current next experiment is to test the explanation on items the analysis hasn't seen. We may revise or replace it as we learn; changes prompted by inspected results will be recorded, and those results treated as discovery evidence. The plan, kept informal:
+  - **Claims to test.**
+    - *Bounded (main):* in d384, L4H2 carries an earlier noun's number into the was/were decision at the verb; ablating it there cuts the subject effect but not the local noun's. For d512 the same with {L4H1, L5H1, L3H6, L6H6}, with L4H1 also carrying the local noun.
+    - *Stronger alternative:* L4H2 selects the main-clause subject phrase.
+    - *Weaker alternative:* L4H2 reads the nearest preceding noun to the final preposition in the prefix, whatever that noun's role. If no noun precedes that preposition, this hypothesis makes no noun-selection prediction.
+    - *Errors:* per item, the carried and local contributions predict which conflicting items the model gets wrong.
+  - **What's actually new.** Everything here used all 18 noun pairs, all six prepositions, all four preambles, child/person, and the base, clause and possessive templates. So new tests use:
+    - 20 single-token noun pairs no earlier run used (cow, kid, bug, bee, cookie, shoe, boat, truck, window, stone, cloud, bike, egg, balloon, crayon, picture, wheel, ant, butterfly, monkey; frequent verbs and adjectives left out);
+    - six unused one-token prepositions (above, inside, around, over, across, past) and newly written preambles;
+    - new constructions: fronted PP, subject relative clause, adverb-filled distance, coordination. These aren't looked at beforehand, so they test transfer to new constructions. Old templates with new words test only new items in familiar constructions, a weaker claim.
+    - A few of the new nouns and prepositions go to a small development set for checking code and controls; the rest are kept for the test. A script checks there's no overlap with earlier item files.
+  - **Two different "does the construction work" checks:**
+    - *Usable subject effect:* clean subject effect ≥ 0.5 nats with its lower bound > 0. Below that, a "fraction removed" isn't computed, but the raw ablation results are still reported.
+    - *Structural agreement:* the model actually picks the subject's verb reliably on conflicting items. Only this would let us say we've explained successful syntax. So far, no construction has it; the subject effect exists but the distractor effect is larger.
+  - **Quantities.**
+    - *Main:* fraction of the subject effect removed by mean-ablating L4H2 at the verb, always with the raw clean and ablated effects and their difference. CIs are from bootstrapping groups, with clean and ablated values paired within each group draw.
+    - *Specificity:* local-noun effect barely changes; other block-4 heads and a few random heads remove much less. Collateral is measured where the ablation acts: the verb-position distribution with was/were removed, and the final position of ~500 unrelated val_unseen prefixes, each compared with the same ablation on unrelated heads. Earlier positions can't change, so KL there means nothing.
+    - *Stronger vs weaker alternative:* use constructions where the two hypotheses select different nouns. For example, in "Near the cows beside the trees, the dog …", the subject-phrase hypothesis selects dog, while the final-preposition heuristic selects cows (the nearest noun before beside). Cross their numbers and compare the per-group L4H2 attention and value-only patch effects at those positions, bootstrapping the paired differences. First check whether this construction produces interpretable behavior. "Near the trees, the dog …" is only a transfer check: no noun precedes near, so it cannot distinguish these hypotheses by a two-noun comparison. Relative-clause examples likewise need explicit, differing predictions before serving as discriminating tests.
+    - *Errors:* fit a logistic regression on the two raw per-item contributions (L4H2's value-only patch effect from the subject, and the direct effect of the local noun), not their ratio. That avoids blow-ups when the local effect is near zero or reversed. Report AUC on the test items.
+    - Several tests are run, so all of them are reported, including the ones that fail.
+  - **Controls:** noun-only and distance-without-attractor baselines; same-number and bidirectional donors; mean and resample ablation; effects reported separately for correct and incorrect trials.
+  - **Directions (exploratory):** fit subject-vs-other and number directions on existing data and test whether they transfer to the new items against lexical, position-only and random-subspace baselines.
+  - **Record with each run:** checkpoint and tokenizer hashes, `git rev-parse HEAD`, `git diff HEAD` (which includes staged changes; plain `git diff` doesn't), any untracked source files, generator seeds, and item-level outputs. Earlier outputs get a new tag rather than being overwritten.
