@@ -414,3 +414,42 @@ NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.
   - GPU peak 5.4 GB.
   
   Early CE is unaffected: tune CE at step 300 is 2.993 against E0's 2.992. NextLat was 3.65 at the same point with λ = 1.
+
+## Results: multi-token-prediction control, 3 seeds (2026-11-08)
+
+- **Runs:**
+  - `python train.py --name mtp_k2_l0.1_s<k> --aux mtp --lam 0.1 --seed <k> --run-dir 010` for k = 0, 1, 2;
+  - `python probes.py --ckpt-dir runs/010 --models mtp_k2_l0.1_s0 mtp_k2_l0.1_s1 mtp_k2_l0.1_s2 --random-init --tag v2_mtp_k2_l0.1` → `runs/008/probes_v2_mtp_k2_l0.1.json`.
+- **Setup:** one epoch, with the same seeds, initial weights and batches as E0 and NextLat.
+
+**Language modeling:**
+- val_unseen is 1.3811 / 1.3795 / 1.3758, mean 1.3788: 0.006 better than E0 (1.3845) and 0.002 better than NextLat (1.3811).
+- `train_s` averages 1,532 s, +24% over E0; NextLat was +37%.
+- The aux CE (predicting t + 2 from h_t) ends at 2.56 nats.
+
+**Probes** (3 seeds per arm; differences in units of the SE of the difference):
+
+| layer, metric | E0 | NextLat λ = 0.1 | MTP control | MTP − E0 | NextLat − MTP |
+|---|---|---|---|---|---|
+| **L4 fut_8** (primary) | 0.250 | 0.277 | 0.266 | +0.016 (2.9 SE) | +0.011 (1.3 SE) |
+| **L4 to_end − position** (primary) | 0.266 | 0.287 | 0.282 | +0.016 (3.4 SE) | +0.005 (1.0 SE) |
+| L4 fut_2 / fut_4 / fut_16 | 1.722 / 0.679 / 0.074 | 1.778 / 0.730 / 0.084 | 1.772 / 0.712 / 0.081 | +3.6 / +5.5 / +3.6 SE | +0.4 / +1.6 / +1.2 SE |
+| L4 effective rank | 341.0 | 337.2 | 339.8 | −1.3 SE | −3.4 SE |
+| L6 fut_1 | 3.652 | 3.640 | 3.659 | +3.7 SE | −11 SE |
+| L6 fut_2 | 1.885 | 2.105 | 2.126 | +48 SE | −3.9 SE |
+| L6 fut_4 / fut_8 / fut_16 | 0.720 / 0.279 / 0.089 | 0.857 / 0.355 / 0.113 | 0.829 / 0.333 / 0.105 | +31 to +39 SE | **+9 to +10 SE** |
+| L6 to_end − position | 0.213 | 0.286 | 0.259 | +6.1 SE | **+8.2 SE** |
+| L6 effective rank | 333.7 | 323.8 | 331.3 | −2.1 SE | −6.8 SE |
+
+**Reading.**
+- **The control also meets criterion v3 at layer 4.** Both primary metrics are > 2 SE over E0, at slightly better CE. NextLat's layer-4 numbers are higher, but not separably so (1.3 and 1.0 SE). **So the layer-4 result is "a future-prediction auxiliary loss helps", not something specific to latent prediction.**
+- **At layer 6 the two differ clearly, in a pattern that fits their targets:**
+  - The control is best exactly where it was trained, at fut_2, and is also slightly better at fut_1.
+  - NextLat is better further out (fut_4 to fut_16, +9 to +10 SE) and on story progress (+8 SE), while giving up a little next-token information.
+  - So latent prediction puts more long-range and story-level information in the final layer than predicting the token two ahead does, even though NextLat's own target is only one step ahead.
+- **NextLat's representations are more compact** (lower effective rank at both layers); the control's barely change.
+- **Caveats:**
+  - one λ for each;
+  - the control costs less compute (+24% against +37%);
+  - all of it is after one epoch, and linear probes only.
+- **Where this leaves E1:** NextLat is the comparison arm, not the goal. The project's JEPA arm is LLM-JEPA on summary–story pairs (report 010). These results set the bar it will be measured against: E0, NextLat, and this control.

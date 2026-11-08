@@ -13,7 +13,13 @@ E1 (report 008): `--aux nextlat` adds the NextLat latent-prediction loss (`nextl
 
 The latent dynamics model is created after the GPT and draws no batches, so an E1 run with seed k
 has the same initial weights and the same batches as E0 seed k. `--aux mtp` is the
-multi-token-prediction control: the same MLP predicts token t + k (`--mtp-k`, default 2) from h_t. Its weights are saved under "aux"
+multi-token-prediction control: the same MLP predicts token t + k (`--mtp-k`, default 2) from h_t.
+
+Report 010: `--data paired` trains on the paired fit stream (each story followed by
+"
+Summary: <summary>", `instruct.py --prepare`), one epoch of it; `--aux llmjepa` adds the
+LLM-JEPA term (`llmjepa.py`) on story -> summary pairs, drawn by a separate RNG so the CE batches
+are the same as the `--data paired` CE-only run with the same seed. Its weights are saved under "aux"
 in the checkpoint; "model" holds a plain GPT that loads like any E0 checkpoint.
 """
 import argparse
@@ -33,9 +39,11 @@ import torch.nn.functional as F
 import data
 from baselines import env_info, per_byte
 from gpt import GPT, GPTConfig, stream_ce
+from llmjepa import PredTokens, batch_views, llmjepa_loss
 from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 V = 4096
+AUX_TERMS = {"nextlat": ("next_h", "kl"), "mtp": ("mtp_ce",), "llmjepa": ("jepa",)}
 
 
 def lr_at(step, args, total):
@@ -79,7 +87,11 @@ def main():
     ap.add_argument("--no-final-eval", action="store_true")
     ap.add_argument("--deterministic", action="store_true")
     ap.add_argument("--run-dir", default="007", help="output folder under runs/")
-    ap.add_argument("--aux", choices=["none", "nextlat", "mtp"], default="none")
+    ap.add_argument("--aux", choices=["none", "nextlat", "mtp", "llmjepa"], default="none")
+    ap.add_argument("--data", choices=["stories", "paired"], default="stories", help="fit stream (paired: report 010)")
+    ap.add_argument("--jepa-k", type=int, default=2, help="llmjepa: number of [PRED] tokens")
+    ap.add_argument("--jepa-batch", type=int, default=64, help="llmjepa: story-summary pairs per step")
+    ap.add_argument("--jepa-sg", action="store_true", help="llmjepa: stop-gradient on the summary embedding")
     ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
     ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
@@ -99,7 +111,12 @@ def main():
     torch.manual_seed(args.seed)
 
     meta = data.load_meta(V)
-    fit = data.load_tokens("fit", V)
+    fit = data.load_tokens("fit", V) if args.data == "stories" else np.load(data.tok_dir(V) / "fit_paired.npy")
+    if args.aux == "llmjepa":
+        assert args.data == "paired", "llmjepa trains on the paired stream"
+        pairs = dict(np.load(data.tok_dir(V) / "fit_pairs.npz"))
+        # stories that fit in one window with their [PRED] slots (about 96%); the rest stay in the CE stream
+        jepa_rows = np.flatnonzero(pairs["story_hi"] - pairs["story_lo"] + 1 + args.jepa_k <= args.block_size)
     if args.fit_tokens:
         fit = fit[: args.fit_tokens]
     tune, val = data.load_tokens("tune", V), data.load_tokens("val", V)
@@ -112,8 +129,11 @@ def main():
         dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3)).to(dev)
     elif args.aux == "mtp":
         dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3), with_token=False).to(dev)
+    elif args.aux == "llmjepa":
+        dyn = PredTokens(args.d_model, args.jepa_k).to(dev)
     opt = make_optimizer(model, args, dyn)
     rng = np.random.default_rng(args.seed)
+    jrng = np.random.default_rng(args.seed + 10_000)  # llmjepa pairs; separate so CE batches match --data paired
     step, train_s, wall_prev, hist = 0, 0.0, 0.0, []
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=dev)
@@ -122,6 +142,8 @@ def main():
             dyn.load_state_dict(ck["aux"])
         opt.load_state_dict(ck["opt"])
         rng.bit_generator.state = ck["np_rng"]
+        if "jrng" in ck:
+            jrng.bit_generator.state = ck["jrng"]
         torch.set_rng_state(ck["torch_rng"].cpu())  # map_location moved it to dev
         step, train_s, hist = ck["step"], ck["train_s"], ck["hist"]
         wall_prev = ck.get("wall_s", float("nan"))  # older checkpoints didn't record it
@@ -129,7 +151,7 @@ def main():
 
     def save_ckpt():
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "cfg": vars(cfg),
-                    "np_rng": rng.bit_generator.state, "torch_rng": torch.get_rng_state(),
+                    "np_rng": rng.bit_generator.state, "jrng": jrng.bit_generator.state, "torch_rng": torch.get_rng_state(),
                     "step": step, "train_s": train_s, "wall_s": wall_prev + time.perf_counter() - loop_t0,
                     "hist": hist, "args": vars(args)} | ({"aux": dyn.state_dict()} if dyn is not None else {}), ckpt_path)
 
@@ -137,6 +159,8 @@ def main():
            "n_params": model.n_params(False), "n_params_non_embedding": model.n_params(True),
            "fit_tokens_used": int(len(fit)), "total_steps": total, "tokens_per_step": B * T,
            "n_params_aux": sum(p.numel() for p in dyn.parameters()) if dyn is not None else 0}
+    if args.aux == "llmjepa":
+        out["jepa_pairs"] = {"paired_stories": int(len(pairs["story_lo"])), "used": int(len(jepa_rows))}
     print({k: out[k] for k in ["n_params", "n_params_non_embedding", "n_params_aux", "total_steps"]}, flush=True)
     if dev == "cuda":
         torch.cuda.reset_peak_memory_stats()
@@ -158,8 +182,13 @@ def main():
                 logits, h = model(tok[:, :-1], return_hidden=True)
                 if args.aux == "nextlat":
                     l_h, l_kl = nextlat_losses(model, dyn, tok[:, :-1], logits, h, args.horizon)
-                else:  # mtp: one aux term, logged in the next_h slot
+                elif args.aux == "mtp":
                     l_h, l_kl = mtp_loss(model, dyn, tok, h, args.mtp_k), torch.zeros((), device=dev)
+                else:  # llmjepa
+                    S, ls, M, lm = batch_views(fit, pairs, jepa_rows[jrng.integers(len(jepa_rows), size=args.jepa_batch)], args.jepa_k)
+                    S, M = (torch.from_numpy(x).to(dev) for x in (S, M))
+                    ls, lm = (torch.from_numpy(x).to(dev) for x in (ls, lm))
+                    l_h, l_kl = llmjepa_loss(model, dyn, S, ls, M, lm, args.jepa_sg), torch.zeros((), device=dev)
         ce = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
         loss = ce if dyn is None else ce + args.lam * l_h + lam_kl * l_kl
         opt.zero_grad(set_to_none=True)
@@ -173,10 +202,10 @@ def main():
         li = ce.item()  # train_ema tracks CE only, comparable with E0
         run_loss = li if run_loss is None else 0.98 * run_loss + 0.02 * li
         if dyn is not None:
-            ai = (l_h.item(), l_kl.item())
+            ai = (l_h.item(), l_kl.item())[:len(AUX_TERMS[args.aux])]
             run_aux = ai if run_aux is None else tuple(0.98 * a + 0.02 * b for a, b in zip(run_aux, ai))
         if step % 50 == 0:
-            aux_s = (f"mtp_ce {run_aux[0]:.4f} " if args.aux == "mtp" else f"next_h {run_aux[0]:.4f} kl {run_aux[1]:.4f} ") if run_aux else ""
+            aux_s = "".join(f"{n} {v:.4f} " for n, v in zip(AUX_TERMS[args.aux], run_aux)) if run_aux else ""
             print(f"step {step}/{total} ce {run_loss:.4f} {aux_s}gnorm {gnorm:.3f} "
                   f"lr {opt.param_groups[0]['lr']:.2e} tok/s {B * T * step / train_s:,.0f}", flush=True)
         if step % args.eval_every == 0 or step == end:
@@ -184,8 +213,7 @@ def main():
             tce = stream_ce(model, tune, dev, n_targets=args.eval_tokens)
             hist.append({"step": step, "tokens": step * B * T, "train_ema": run_loss, "tune_prefix_ce": tce,
                          "train_s": train_s, "eval_s": time.perf_counter() - te0}
-                        | (({"mtp_ce_ema": run_aux[0]} if args.aux == "mtp" else {"next_h_ema": run_aux[0], "kl_ema": run_aux[1]})
-                           if run_aux else {}))
+                        | ({f"{n}_ema": v for n, v in zip(AUX_TERMS[args.aux], run_aux)} if run_aux else {}))
             print(hist[-1], flush=True)
         if time.perf_counter() - last_ckpt > 60 * args.ckpt_minutes or step == end:
             save_ckpt()

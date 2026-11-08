@@ -82,10 +82,11 @@ class GPT(nn.Module):
         n = sum(p.numel() for p in self.parameters())
         return n - (self.pos.weight.numel() + self.tok.weight.numel() if non_embedding else 0)
 
-    def forward(self, idx, return_hidden=False):
-        """Logits; with return_hidden, also the final hidden states h (after ln_f, so logits = head(h))."""
+    def forward(self, idx, return_hidden=False, embeds=None):
+        """Logits; with return_hidden, also the final hidden states h (after ln_f, so logits = head(h)).
+        embeds, if given, replaces the token embeddings of idx (same shape as self.tok(idx))."""
         T = idx.shape[1]
-        x = self.tok(idx) + self.pos(torch.arange(T, device=idx.device))
+        x = (self.tok(idx) if embeds is None else embeds) + self.pos(torch.arange(T, device=idx.device))
         for b in self.blocks:
             x = b(x)
         h = self.ln_f(x)

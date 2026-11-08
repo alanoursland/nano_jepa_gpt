@@ -1,0 +1,63 @@
+import numpy as np
+import torch
+
+from gpt import GPT, GPTConfig
+from llmjepa import PredTokens, batch_views, llmjepa_loss
+
+
+def _setup(k=2):
+    torch.manual_seed(0)
+    m = GPT(GPTConfig(vocab_size=11, block_size=16, n_layer=2, n_head=2, d_model=16))
+    # stream: EOT s0 summ0 EOT s1 summ1 EOT, story tokens 1-5, summary tokens 6-10
+    stream = np.array([0, 1, 2, 3, 6, 7, 0, 4, 5, 8, 9, 10, 0], np.uint16)
+    pairs = {"story_lo": np.array([1, 7]), "story_hi": np.array([4, 9]),
+             "sum_lo": np.array([4, 9]), "sum_hi": np.array([6, 12])}
+    return m, PredTokens(16, k), stream, pairs
+
+
+def _t(*xs):
+    return [torch.from_numpy(x) for x in xs]
+
+
+def test_views_are_eot_plus_story_and_summary():
+    _, _, stream, pairs = _setup()
+    S, ls, M, lm = batch_views(stream, pairs, [0, 1], 2)
+    assert S.shape == (2, 4 + 2) and list(ls) == [4, 3]
+    assert list(S[0, :4]) == [0, 1, 2, 3] and list(S[1, :3]) == [0, 4, 5]
+    assert list(lm) == [3, 4] and list(M[0, :3]) == [0, 6, 7] and list(M[1]) == [0, 8, 9, 10]
+
+
+def test_prediction_reads_last_pred_token_and_ignores_padding():
+    m, pred, stream, pairs = _setup(k=2)
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0, 1], 2))
+    both = llmjepa_loss(m, pred, S, ls, M, lm)
+    # row 1 alone (no padding): build its sequence by hand and read the hidden at the last [PRED]
+    emb = torch.cat([m.tok(torch.tensor([[0, 4, 5]])), pred.weight[None]], 1)
+    _, h = m(torch.zeros(1, 5, dtype=torch.long), return_hidden=True, embeds=emb)
+    _, hs = m(torch.tensor([[0, 8, 9, 10]]), return_hidden=True)
+    one = 1 - torch.nn.functional.cosine_similarity(h[0, 4], hs[0, 3], dim=0)
+    S1, ls1, M1, lm1 = _t(*batch_views(stream, pairs, [1], 2))
+    assert torch.allclose(llmjepa_loss(m, pred, S1, ls1, M1, lm1), one, atol=1e-6)
+    S0, ls0, M0, lm0 = _t(*batch_views(stream, pairs, [0], 2))
+    assert torch.allclose(both, (llmjepa_loss(m, pred, S0, ls0, M0, lm0) + one) / 2, atol=1e-6)
+
+
+def test_k0_is_identity_predictor():
+    m, pred, stream, pairs = _setup(k=0)
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0], 0))
+    _, h = m(torch.tensor([[0, 1, 2, 3]]), return_hidden=True)
+    _, hs = m(torch.tensor([[0, 6, 7]]), return_hidden=True)
+    ref = 1 - torch.nn.functional.cosine_similarity(h[0, 3], hs[0, 2], dim=0)
+    assert torch.allclose(llmjepa_loss(m, pred, S, ls, M, lm), ref, atol=1e-6)
+
+
+def test_stop_gradient_option():
+    m, pred, stream, pairs = _setup(k=1)
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0], 1))
+    # token 7 occurs only in the summary view, so its embedding gets gradient only through the target
+    for sg, expect in [(False, True), (True, False)]:
+        m.zero_grad()
+        pred.zero_grad()
+        llmjepa_loss(m, pred, S, ls, M, lm, sg=sg).backward()
+        assert (m.tok.weight.grad[7].abs().max() > 0) == expect
+        assert pred.weight.grad.abs().max() > 0
