@@ -10,7 +10,7 @@
 - **Records:** 2,476,533 in train and 25,027 in valid, separated by `<|endoftext|>`.
 - **Fields:** each record is `Name: value` fields in varying order: Features, Words, Random sentence, Summary, Story.
 - **Coverage of fields:**
-  - every record has a Summary; all but 199 have a Story (train);
+  - all but 3 train records have a Summary, and all but 199 have a Story;
   - Words is in 66%, Features in 54%, Random sentence in 30%.
 - **Summary position:** the Summary comes after the Story in 30% of records (742,774) and before it in the rest.
 - **Duplicates:** one duplicate story in train, none in valid.
@@ -29,7 +29,9 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
   - instruct-train contains about 94% of our val stories (20,654 of 21,990);
   - instruct-valid is mostly our fit.
   
-  So the instruct split can't be used as is. Pairs have to be assigned by *our* split, and records whose story is in our tune or val never go into training.
+  So the instruct split can't be used as is, and pairs are assigned by *our* split.
+  - *Corrected:* the first version said stories in our tune or val never enter training. That isn't what the code does. Summaries are attached to every matching **fit** story, and 6,226 fit stories also occur in val and 5,322 in tune. Those are the exact-copy duplicates fit already shares with val and tune (report 008), so the overlap is inherited, not new.
+  - Held-out evaluation of the alignment must therefore exclude them, just as the `_unseen` CE evaluation does.
 - **Records that match none of our splits (789k in train)** are left out, so every arm trains on the same stories as E0.
 - **Summaries for tune and val stories are available.** They can be used to *evaluate* the JEPA alignment on held-out stories without training on them.
 
@@ -60,7 +62,7 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
   - decoded samples read correctly.
 
 **Training** (`--data paired`, `--aux llmjepa` in `train.py`; `llmjepa.py`; tests in `tests/test_llmjepa.py`):
-- **E0-paired:** `--data paired`, CE only, one epoch of the paired stream. That's 17,215 steps against E0's 14,678, because the stream is 17% longer.
+- **E0-paired:** `--data paired`, CE only, one epoch of the paired stream. That's 17,217 steps against E0's 14,678, because the stream is 17% longer.
 - **LLM-JEPA:** the same, plus λ · (1 − cos(Pred(Enc(story)), Enc(summary))).
   - Enc is the final hidden state (after `ln_f`) at a view's last token.
   - Pred is the model itself, run over EOT + story + k learned `[PRED]` embeddings and read at the last one. The default is k = 2, the paper's paraphrase-pretraining setting.
@@ -77,30 +79,55 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
 
 **One evaluation wrinkle:** both paired arms learn that a story is followed by `\nSummary:`, not EOT. On story-only val they pay for that at each story's EOT target. The fair CE comparison for LLM-JEPA is therefore against E0-paired, which shares the handicap, and not against E0.
 
-## Pilot (2026-11-08): the published construction collapses here
+## Pilot (2026-11-08): severe concentration, but pairs stay distinguishable
+
+*Corrected after review. The first version called this "collapse" and said the term carried no pair information; the diagnostics below show that was wrong. The pilots were also rerun once, to keep their checkpoints, so the numbers here are from the saved runs.*
 
 - **Runs:** 300 steps each of E0-paired (`--data paired`) and LLM-JEPA (`--data paired --aux llmjepa`, λ = 1, k = 2, no stop-gradient), seed 0, in `runs/011/pilot_*`.
-- **Diagnostic:** `runs/011/jepa_cos_check.py`, on 256 fit pairs that fit the window.
+- **Diagnostics** (no training): `runs/011/jepa_cos_check.py`, then `python runs/011/jepa_diag.py pilot_pairedauxnone pilot_pairedauxllmjepa` → `runs/011/jepa_diag.json`, on 1,024 fit pairs that fit the window.
 
 **Cost:**
-- `train_s` is 53.3 s against 26.1 s, i.e. **+104%**, matching the paper's "2-fold". The extra forward passes over the story and summary views roughly double each step.
+- `train_s` is 52.9 s against 25.5 s, i.e. **+107%**, in line with the paper's "2-fold".
 - GPU peak is 7.8 GB.
 - A full one-epoch run would be about 50 min.
+- Tune CE at step 300 is 3.083 against 3.048.
 
-**The JEPA loss falls to 0.003 (cosine 0.997) within 300 steps, and the cosines show why:**
+**What the JEPA term does after 300 steps:**
 
-| pilot | matched pair | shuffled pair | [PRED] vs another story's [PRED] | summary vs another summary | story's last token vs its summary |
-|---|---|---|---|---|---|
-| E0-paired (no JEPA term) | 0.05 | −0.04 | 0.46 | 0.82 | 0.67 |
-| LLM-JEPA | **0.999** | **0.999** | 0.999 | 0.999 | 0.62 |
+| | E0-paired | LLM-JEPA |
+|---|---|---|
+| JEPA loss (1 − cos), training EMA | — | 0.0026 |
+| raw cosine: matched / shuffled pairs | 0.09 / −0.01 | 0.999 / 0.999 |
+| **batch-centered cosine: matched / shuffled** | 0.35 / −0.00 | **0.40 / −0.00** |
+| share of squared norm off the batch mean (story prediction / summary) | 0.54 / 0.18 | **0.0009 / 0.0010** |
+| effective rank of the centered embeddings (story / summary) | 35 / 23 | 33 / 38 |
+| retrieval, raw cosine: top-1 / top-10 of 1,024 (chance 0.001 / 0.01) | 0.03 / 0.14 | 0.10 / 0.32 |
+| **retrieval, centered: top-1 / top-10** | 0.13 / 0.46 | **0.17 / 0.47** |
+| retrieval, centered, using the story's last token instead of `[PRED]` | 0.14 / 0.43 | 0.07 / 0.27 |
 
-- **It is collapse, not alignment.** The `[PRED]` read-out and every summary's final state have converged to one shared vector: matched and shuffled pairs score the same. The term carries no information about which summary belongs to which story.
-- **The target makes this easy.** Even without the JEPA term, summary-final states are already similar to each other (0.82). Every summary ends with "." before EOT, and in a next-token model the last-token state mostly encodes "what comes next", which is EOT, not what the summary says. With gradient into both views, the cheapest fix is to make that state constant.
-- **CE barely pays for it:** tune CE at step 300 is 3.087 against 3.054. So CE alone doesn't prevent the collapse at this scale.
-- In the paper the models were pretrained LLMs with richer final states, and InfoNCE did worse than cosine there. This failure may be specific to from-scratch training with short, uniformly ended targets.
+- **Severe directional concentration.** In LLM-JEPA, 99.9% of each embedding's squared norm is one shared mean direction. So raw cosine is about 0.999 for every pair, matched or not, and the raw loss value says almost nothing.
+- **The rest still discriminates pairs.**
+  - After removing the batch mean, matched pairs score cosine 0.40 against 0.00 for shuffled.
+  - The story's prediction retrieves its own summary out of 1,024 at 17% top-1, against 13% for E0-paired at the same read-out.
+  - So the term has learned some alignment. It lives in a tiny residual, but the residual's effective rank (33–38) is no lower than the baseline's.
+- **The alignment is carried by the `[PRED]` read-out.** In LLM-JEPA, the story's own last token retrieves worse than in E0-paired (0.07 against 0.14 top-1).
+- **Why the shared direction dominates is a hypothesis, not established.** Nearly every summary ends with "." (99.91%), so the summary read-out position always predicts EOT next; that may favor a shared component, and gradient into both views makes it cheap to grow. But predicting the same next token doesn't require identical states, and that isn't tested here.
+- **What follows for the raw cosine loss:** it is at about 0.003 with almost all of it in the shared direction. If anything, the gradient left for improving pair alignment is small. That's a reason to watch centered retrieval, not the loss, during training.
 
-**Any fix departs from the published construction.** The options, with what each changes:
-1. **Stop-gradient on the summary embedding** (`--jepa-sg`, already implemented). It stops the target from being pulled, but the target is already near-constant (0.82), so the predictor can still match it trivially.
-2. **A different encoder:** mean-pool over the view, or read the state before the final period. That gives a target that actually differs between summaries.
-3. **An anti-collapse regularizer:** variance/covariance (VICReg) or SIGReg (LeJEPA, Balestriero & LeCun 2025), which keeps embeddings spread out without negatives.
-4. **Track matched − shuffled cosine during training**, whichever is chosen. That's the quantity that shows whether the term means anything.
+**Fidelity to the authors' implementation** (`rbalestr-lab/llm-jepa`, `finetune.py`, read 2026-11-08):
+- **Matches:**
+  - cosine loss, `1 − mean(cos)`;
+  - no stop-gradient on either view;
+  - each view encoded as its own sequence starting at position 0 (no position IDs are passed);
+  - predictor tokens are new, separately learned embeddings appended to the source view;
+  - CE on the paired text.
+- **Differs:**
+  - **The read-out position.** They take the hidden state at each view's last non-pad token, which is the chat template's end-of-turn token. For the source view that comes after the predictor tokens. Here the read-out is the last `[PRED]` itself, and the summary's final ".".
+  - **The views are wrapped in a chat template.** Here a view is EOT + text.
+  - **λ:** their command-line default is 0.1, while the paper's tuned values are 0.5–4 (pretraining: 0.5 and 2). The pilot used 1.
+- **The paper also trained from scratch,** on NL-RX and paraphrases, so "pretrained vs from scratch" can't explain the difference by itself. The dataset, model size, view format and read-out all differ here.
+
+**Next, before changing the objective:**
+1. **Match the read-out to the authors' code:** append an end token after the `[PRED]` tokens and after the summary, and read there.
+2. **Repeat the pilot and these diagnostics,** adding a run at λ = 0.1 (their default).
+3. **Only if pair discrimination still doesn't improve over E0-paired** is an anti-collapse variant (VICReg / SIGReg) a justified next experiment, and it would be reported as a departure from the published construction.

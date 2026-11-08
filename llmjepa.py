@@ -29,6 +29,15 @@ class PredTokens(nn.Module):
         self.weight = nn.Parameter(torch.randn(max(k, 1), d_model) * 0.02)
 
 
+def eligible_pairs(pairs, n_stream, k, block_size):
+    """Rows usable for the JEPA term: both views fit in one window (the story with its k [PRED]
+    slots, about 96% of pairs) and lie inside the first n_stream tokens of the stream (it may be
+    truncated by --fit-tokens). The other stories stay in the CE stream."""
+    story_len = pairs["story_hi"] - pairs["story_lo"] + 1 + k
+    sum_len = pairs["sum_hi"] - pairs["sum_lo"] + 1
+    return np.flatnonzero((story_len <= block_size) & (sum_len <= block_size) & (pairs["sum_hi"] <= n_stream))
+
+
 def batch_views(stream, pairs, rows, k):
     """Padded story views (EOT + story, then k slots for [PRED]) and summary views (EOT + "\\nSummary: ...").
     Returns (story ids (B, Ls), story lengths, summary ids (B, Lm), summary lengths) as int64 arrays;

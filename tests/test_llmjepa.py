@@ -2,7 +2,7 @@ import numpy as np
 import torch
 
 from gpt import GPT, GPTConfig
-from llmjepa import PredTokens, batch_views, llmjepa_loss
+from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss
 
 
 def _setup(k=2):
@@ -61,3 +61,10 @@ def test_stop_gradient_option():
         llmjepa_loss(m, pred, S, ls, M, lm, sg=sg).backward()
         assert (m.tok.weight.grad[7].abs().max() > 0) == expect
         assert pred.weight.grad.abs().max() > 0
+
+
+def test_eligible_pairs_respect_truncation_and_window():
+    _, _, stream, pairs = _setup()
+    assert list(eligible_pairs(pairs, len(stream), 2, 16)) == [0, 1]
+    assert list(eligible_pairs(pairs, 11, 2, 16)) == [0]  # pair 1's summary ends at 12, past the cut
+    assert list(eligible_pairs(pairs, len(stream), 2, 5)) == [1]  # pair 0's story view needs 1 + 3 + 2 = 6

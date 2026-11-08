@@ -375,7 +375,7 @@ NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.
   Slightly more compact at both layers, in all seeds.
 - **Name probes** (reported only; they fail the untrained control) rise at both layers for every seed. At L6, next_name goes from 1.03–1.06 to 1.31–1.32.
 
-**Against criterion v3:** both primary metrics improve by more than 2 SE (3.1 and 3.2), and CE is no worse. So NextLat λ = 0.1 meets the criterion: **more future-predictive linear information at layer 4, at equal data and no CE cost.** With 3 seeds this is exploratory until it replicates with new seeds.
+**Against criterion v3:** both primary metrics improve by more than 2 SE (3.1 and 3.2), and CE is no worse. So NextLat λ = 0.1 meets the criterion: **better linear decodability of future tokens and story progress at layer 4, at equal data and no CE cost.** With 3 seeds this is exploratory until it replicates with new seeds.
 
 **Reading.**
 - **Future-token probe improvements extend across horizons 2–16 and are larger at L6 than L4.**
@@ -445,8 +445,8 @@ NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.
 - **The control also meets criterion v3 at layer 4.** Both primary metrics are > 2 SE over E0, at slightly better CE. NextLat's layer-4 numbers are higher, but not separably so (1.3 and 1.0 SE). **So the layer-4 result is "a future-prediction auxiliary loss helps", not something specific to latent prediction.**
 - **At layer 6 the two differ clearly, in a pattern that fits their targets:**
   - The control is best exactly where it was trained, at fut_2, and is also slightly better at fut_1.
-  - NextLat is better further out (fut_4 to fut_16, +9 to +10 SE) and on story progress (+8 SE), while giving up a little next-token information.
-  - So latent prediction puts more long-range and story-level information in the final layer than predicting the token two ahead does, even though NextLat's own target is only one step ahead.
+  - NextLat's probes score higher further out (fut_4 to fut_16, +9 to +10 SE) and on story progress (+8 SE), and slightly lower on fut_1.
+  - So, under these linear probes, NextLat's final layer makes tokens 4–16 ahead and story progress more linearly decodable than the control's does, even though its own target is only one step ahead. *Narrowed after review:* that's a statement about linear decodability of these targets, not about how much story-level or next-token information the layer holds, or how it's used.
 - **NextLat's representations are more compact** (lower effective rank at both layers); the control's barely change.
 - **Caveats:**
   - one λ for each;

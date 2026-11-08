@@ -39,7 +39,7 @@ import torch.nn.functional as F
 import data
 from baselines import env_info, per_byte
 from gpt import GPT, GPTConfig, stream_ce
-from llmjepa import PredTokens, batch_views, llmjepa_loss
+from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss
 from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 V = 4096
@@ -115,10 +115,10 @@ def main():
     if args.aux == "llmjepa":
         assert args.data == "paired", "llmjepa trains on the paired stream"
         pairs = dict(np.load(data.tok_dir(V) / "fit_pairs.npz"))
-        # stories that fit in one window with their [PRED] slots (about 96%); the rest stay in the CE stream
-        jepa_rows = np.flatnonzero(pairs["story_hi"] - pairs["story_lo"] + 1 + args.jepa_k <= args.block_size)
     if args.fit_tokens:
         fit = fit[: args.fit_tokens]
+    if args.aux == "llmjepa":  # after truncation, so every pair lies inside the retained stream
+        jepa_rows = eligible_pairs(pairs, len(fit), args.jepa_k, args.block_size)
     tune, val = data.load_tokens("tune", V), data.load_tokens("val", V)
     T, B = args.block_size, args.batch
     total = max(1, int(args.epochs * len(fit) / (B * T)))
