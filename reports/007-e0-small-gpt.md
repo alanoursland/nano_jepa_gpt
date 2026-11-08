@@ -98,6 +98,18 @@ GPU at 67 °C and 262 W at the end of the pilot.
 | d384_l6 | 12.4M | 1.366 | 0.347 | 21 min |
 | d512_l8 | 27.5M | 1.257 | 0.320 | 38 min |
 
+**d384_l6 seeds 1 and 2** (added 2026-11-08, for the 3-seed E1 comparison in report 008; `python train.py --name d384_l6_s<k> --seed <k>`, `runs/007/d384_l6_s1.json`, `_s2.json`). Same settings as seed 0; uninterrupted runs.
+
+| seed | tune | val | val_unseen | val nats/byte | train time |
+|---|---|---|---|---|---|
+| 0 | 1.3287 | 1.3662 | 1.3856 | 0.3472 | 1,260 s |
+| 1 | 1.3266 | 1.3641 | 1.3837 | 0.3466 | 1,232 s |
+| 2 | 1.3268 | 1.3642 | 1.3840 | 0.3467 | 1,204 s |
+| mean ± SD | 1.3274 ± 0.0012 | 1.3648 ± 0.0012 | 1.3845 ± 0.0010 | | |
+
+- **Seed-to-seed spread is about 0.001 nats/token**, well under the E1 criterion's 0.02 allowance on val_unseen.
+- Seed 0 is the highest of the three by about 0.002. It was the run that was stopped and resumed, which could account for that, but with three seeds it can't be told apart from noise.
+
 Tune-prefix CE by step (both still falling at the end):
 
 | step | 2k | 4k | 6k | 8k | 10k | 12k | 14k | 14,678 |

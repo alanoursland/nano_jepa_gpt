@@ -251,3 +251,89 @@ Selected weight decay:
   
   All three are recorded from this change on. E0's `train_s` (2,268 s for d512, 1,260 s for d384) is training-loop time; monitoring added another 109 s (d512), which wasn't counted.
 - **Equal-compute claims need a second comparison.** If an arm costs more than 10% extra `train_s`, then before any equal-compute claim, CE-only d384_l6 is also trained with the measured extra fraction of steps. Same schedule shape; seeds as in criterion v3. Without that, the claim is "same data", not "same compute".
+
+## E1-NextLat implementation (2026-11-08)
+
+- **Code:** `nextlat.py`, with `--aux nextlat` in `train.py`; tests in `tests/test_nextlat.py`. Outputs go to `runs/010/`.
+  - `python train.py --name nextlat_l<λ>_s<k> --aux nextlat --lam <λ> --seed <k> --run-dir 010`
+- **Follows the paper's Appendix C:**
+  - The latent dynamics model is a 3-layer GELU MLP over LayerNorm([h_t; e(x_{t+1})]), with output h_t + delta, rolled out d steps with teacher-forced tokens.
+  - The loss is CE + λ_h · SmoothL1(sg[h_{t+i}], ĥ_{t+i}) + λ_KL · KL(p(·|sg[h_{t+i}]) ‖ p(·|ĥ_{t+i})), with the output head frozen in the KL. Both aux terms are averaged over the d steps.
+  - The paper uses λ_h = λ_KL = 1 on TinyStories; `--lam` sets both.
+- **Our choices where the paper is silent or the scale differs:**
+  - h is taken after `ln_f`, so head(h) is the model's own logits.
+  - The token embedding is the model's own (tied) embedding, and receives aux gradient.
+  - The MLP width is 8/3 · d_model = 1,024, the paper's 2048/768 ratio. That is 2.23M aux parameters, about 18% of the model; they're used only in training and saved under `"aux"`.
+  - The last layer is zero-initialized, so the predictor starts as ĥ_{t+1} = h_t.
+- **Paired with E0:** the predictor is created after the GPT and draws no batches. So E1 seed k starts from the same weights and sees the same batches as E0 seed k.
+- **Checked by tests:**
+  - with λ = 0 the gradients equal CE-only bit for bit;
+  - targets and the KL's target logits get no gradient;
+  - positions that are only targets get no gradient;
+  - the KL matches `F.kl_div`;
+  - the checkpoint's `"model"` loads as a plain GPT, so `probes.py` and the interpretability code work unchanged.
+- **Measured cost (300-step pilots, λ = 1, `runs/010/pilot_nextlat_d*.json`):**
+
+  | arm | `train_s`, 300 steps | tok/s | vs E0 | GPU peak |
+  |---|---|---|---|---|
+  | E0 | 25.6 s | 385k | — | 4.6 GB |
+  | NextLat d = 1 | 36.1 s | 273k | **+41%** | 6.2 GB |
+  | NextLat d = 2 | 46.1 s | 213k | **+80%** | 7.6 GB |
+
+  - Most of the extra cost is the second pass through the 4,096-way head and the two fp32 softmaxes for the KL.
+  - A full d = 1 run is about 30 min.
+  - The overhead is above 10%, so the compute-matching rule above applies: an equal-compute claim needs CE-only d384_l6 trained for 1.41× the steps (about 20.7k), 3 seeds. Without that the comparison is "same data".
+- **Early CE is slower:** at step 300, tune-prefix CE is 3.65 (d = 1) against 2.99 for E0. That's the start of training only. Whether the gap closes by the end is what the λ = 0.1 vs 1 runs decide.
+
+## Results: E0 at 3 seeds, and first NextLat runs (2026-11-08)
+
+- **Runs:** `bash runs/010/run_e1_lam.sh`, then `python probes.py --ckpt-dir runs/010 --models nextlat_l0.1_s0 nextlat_l1_s0 --random-init --tag v2_nextlat_s0`.
+- **Outputs:**
+  - `runs/008/probes_v2_seeds12.json` (E0 seeds 1–2);
+  - `runs/008/probes_v2_nextlat_s0.json`;
+  - `runs/010/nextlat_l*_s0.json`.
+- Same probe protocol (criterion v3) as the seed-0 baseline. The two probe runs took about 9 min each.
+
+**Language modeling** (nats/token; E0 is the 3-seed mean from report 007):
+
+| | val | val_unseen | Δ val_unseen vs E0 | `train_s` |
+|---|---|---|---|---|
+| E0 (3 seeds) | 1.3648 | 1.3845 | — | 1,232 (mean) |
+| NextLat λ = 0.1, d = 1 | 1.3643 | 1.3833 | −0.001 | 1,667 (+35%) |
+| NextLat λ = 1, d = 1 | 1.4127 | 1.4302 | **+0.046** | 1,666 (+35%) |
+
+- **λ = 0.1 costs nothing in CE.** Its tune curve tracks E0 seed 0 within 0.003 at every checkpoint.
+- **λ = 1 is 0.046 worse on val_unseen,** over the 0.02 allowance. It can't count as a win, whatever its probes show.
+- **The full-run overhead is +35% `train_s`** against the E0 3-seed mean (1,232 s), and +32% against same-seed E0 (1,260 s). That's lower than the pilot's 41%. The compute-matching rule applies.
+
+**Probes** (E0 seeds 0/1/2, then the difference from the E0 mean for one NextLat seed). The "2 SE" column is what a one-seed difference would need, assuming the E1 seed SD equals E0's; it's a guide only, since the criterion needs 3 E1 seeds.
+
+| layer, metric | E0 seeds | E0 mean ± SD | λ = 0.1 | λ = 1 | 2 SE (1 vs 3 seeds) |
+|---|---|---|---|---|---|
+| **L4 fut_8** (primary) | 0.251 / 0.257 / 0.244 | 0.250 ± 0.007 | **+0.015** | +0.097 | 0.015 |
+| **L4 to_end − position** (primary) | 0.273 / 0.257 / 0.268 | 0.266 ± 0.008 | **+0.023** | +0.043 | 0.019 |
+| L6 fut_8 | 0.279 / 0.279 / 0.280 | 0.279 ± 0.000 | +0.077 | +0.191 | 0.001 |
+| L6 to_end − position | 0.203 / 0.209 / 0.226 | 0.213 ± 0.012 | +0.072 | +0.121 | 0.027 |
+
+- **E0 seed noise is small:** fut_8 SD 0.007 at L4 and 0.0003 at L6; to_end SD about 0.01.
+- **λ = 0.1 at layer 4 (primary):**
+  - both differences are about at the one-seed 2 SE line, +0.015 and +0.023;
+  - promising, but not a claim until seeds 1 and 2.
+- **λ = 0.1 at layer 6 (secondary):**
+  - large gains, far beyond seed noise: fut_8 +0.077 (+28%), to_end +0.072;
+  - fut_1 is unchanged (3.640 vs 3.653), so the last layer gains information about the further future without losing next-token information;
+  - this is the expected place, since the loss acts on the final hidden state.
+- **λ = 1 shifts the representation further,** with fut_8 +0.097 at L4 and +0.191 at L6.
+  - Its effective rank at L6 drops from 333 to 290, the compactness NextLat reports.
+  - But it costs CE, so it shows a tradeoff, not a win.
+- **Name probes:** they still fail the untrained-model control, so they're reported only. They rise at L6 for both λ (next_name 1.31 and 1.74, against 1.03–1.06 for E0).
+
+**Reading.**
+- NextLat at λ = 0.1 makes the final layer markedly more predictive of the future at no CE cost. The pre-registered layer-4 effect is small and needs the other two seeds.
+- What it doesn't show yet:
+  - **Is it latent prediction specifically?** That needs the multi-token-prediction control.
+  - **Is it the +35% compute?** That needs a compute-matched E0.
+  - **Is it "better story state"?** That needs an intervention test, not a probe.
+- **λ choice:** λ = 0.1 is chosen for the 3-seed arm. It's the only value tried that passes the CE allowance.
+
+**Next:** NextLat λ = 0.1 seeds 1 and 2 (about 29 min each); then the multi-token-prediction control and the compute-matched E0 (1.35× steps), 3 seeds each.

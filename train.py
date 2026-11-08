@@ -5,7 +5,15 @@
 
 Batches are random (block_size + 1)-token windows of the fit stream (they may span story
 boundaries; EOT separates stories). `tune` is used for monitoring and selection. `val` is
-scored once, at the end, with `gpt.stream_ce`. Results: runs/007/<name>.json.
+scored once, at the end, with `gpt.stream_ce`. Results: runs/<run-dir>/<name>.json (default 007).
+
+E1 (report 008): `--aux nextlat` adds the NextLat latent-prediction loss (`nextlat.py`):
+
+  python train.py --name nextlat_l1_s0 --aux nextlat --lam 1 --run-dir 010
+
+The latent dynamics model is created after the GPT and draws no batches, so an E1 run with seed k
+has the same initial weights and the same batches as E0 seed k. Its weights are saved under "aux"
+in the checkpoint; "model" holds a plain GPT that loads like any E0 checkpoint.
 """
 import argparse
 import json
@@ -24,6 +32,7 @@ import torch.nn.functional as F
 import data
 from baselines import env_info, per_byte
 from gpt import GPT, GPTConfig, stream_ce
+from nextlat import LatentDynamics, nextlat_losses
 
 V = 4096
 
@@ -35,9 +44,10 @@ def lr_at(step, args, total):
     return args.lr * (args.min_lr_frac + (1 - args.min_lr_frac) * 0.5 * (1 + math.cos(math.pi * min(frac, 1.0))))
 
 
-def make_optimizer(model, args):
-    decay = [p for n, p in model.named_parameters() if p.dim() >= 2 and not n.startswith("pos")]
-    rest = [p for n, p in model.named_parameters() if p.dim() < 2 or n.startswith("pos")]
+def make_optimizer(model, args, dyn=None):
+    named = list(model.named_parameters()) + (list(dyn.named_parameters(prefix="dyn")) if dyn is not None else [])
+    decay = [p for n, p in named if p.dim() >= 2 and not n.startswith("pos")]
+    rest = [p for n, p in named if p.dim() < 2 or n.startswith("pos")]
     return torch.optim.AdamW([{"params": decay, "weight_decay": args.wd},
                               {"params": rest, "weight_decay": 0.0}],
                              lr=args.lr, betas=(0.9, 0.95), fused=args.device == "cuda")
@@ -67,10 +77,17 @@ def main():
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--no-final-eval", action="store_true")
     ap.add_argument("--deterministic", action="store_true")
+    ap.add_argument("--run-dir", default="007", help="output folder under runs/")
+    ap.add_argument("--aux", choices=["none", "nextlat"], default="none")
+    ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1)")
+    ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
+    ap.add_argument("--horizon", type=int, default=1, help="NextLat: rollout steps d")
+    ap.add_argument("--dyn-hidden", type=int, default=0, help="NextLat: MLP width (0 = 8/3 d_model, the paper's 2048/768)")
     args = ap.parse_args()
+    lam_kl = args.lam if args.lam_kl is None else args.lam_kl
 
     dev = args.device
-    run_dir = Path(__file__).resolve().parent / "runs" / "007"
+    run_dir = Path(__file__).resolve().parent / "runs" / args.run_dir
     run_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path, out_path = run_dir / f"{args.name}.pt", run_dir / f"{args.name}.json"
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -88,12 +105,17 @@ def main():
     total = max(1, int(args.epochs * len(fit) / (B * T)))
     cfg = GPTConfig(V, T, args.n_layer, args.n_head, args.d_model)
     model = GPT(cfg).to(dev)
-    opt = make_optimizer(model, args)
+    dyn = None
+    if args.aux == "nextlat":
+        dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3)).to(dev)
+    opt = make_optimizer(model, args, dyn)
     rng = np.random.default_rng(args.seed)
     step, train_s, wall_prev, hist = 0, 0.0, 0.0, []
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=dev)
         model.load_state_dict(ck["model"])
+        if dyn is not None:
+            dyn.load_state_dict(ck["aux"])
         opt.load_state_dict(ck["opt"])
         rng.bit_generator.state = ck["np_rng"]
         torch.set_rng_state(ck["torch_rng"].cpu())  # map_location moved it to dev
@@ -105,16 +127,17 @@ def main():
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "cfg": vars(cfg),
                     "np_rng": rng.bit_generator.state, "torch_rng": torch.get_rng_state(),
                     "step": step, "train_s": train_s, "wall_s": wall_prev + time.perf_counter() - loop_t0,
-                    "hist": hist, "args": vars(args)}, ckpt_path)
+                    "hist": hist, "args": vars(args)} | ({"aux": dyn.state_dict()} if dyn is not None else {}), ckpt_path)
 
     out = {"env": env_info(dev) | {"tf32_matmul": True}, "args": vars(args), "cfg": vars(cfg),
            "n_params": model.n_params(False), "n_params_non_embedding": model.n_params(True),
-           "fit_tokens_used": int(len(fit)), "total_steps": total, "tokens_per_step": B * T}
-    print({k: out[k] for k in ["n_params", "n_params_non_embedding", "total_steps"]}, flush=True)
+           "fit_tokens_used": int(len(fit)), "total_steps": total, "tokens_per_step": B * T,
+           "n_params_aux": sum(p.numel() for p in dyn.parameters()) if dyn is not None else 0}
+    print({k: out[k] for k in ["n_params", "n_params_non_embedding", "n_params_aux", "total_steps"]}, flush=True)
     if dev == "cuda":
         torch.cuda.reset_peak_memory_stats()
     offs = np.arange(T + 1)
-    last_ckpt, run_loss = time.perf_counter(), None
+    last_ckpt, run_loss, run_aux = time.perf_counter(), None, None
     loop_t0 = time.perf_counter()
     end = min(total, args.max_steps) if args.max_steps else total
     start_step = step
@@ -125,26 +148,36 @@ def main():
         starts = rng.integers(0, len(fit) - T - 1, size=B)
         tok = torch.from_numpy(fit[starts[:, None] + offs].astype(np.int64)).to(dev, non_blocking=True)
         with torch.autocast(device_type=dev, dtype=torch.bfloat16, enabled=dev == "cuda"):
-            logits = model(tok[:, :-1])
-        loss = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
+            if dyn is None:
+                logits = model(tok[:, :-1])
+            else:
+                logits, h = model(tok[:, :-1], return_hidden=True)
+                l_h, l_kl = nextlat_losses(model, dyn, tok[:, :-1], logits, h, args.horizon)
+        ce = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
+        loss = ce if dyn is None else ce + args.lam * l_h + lam_kl * l_kl
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+        gnorm = torch.nn.utils.clip_grad_norm_([p for g in opt.param_groups for p in g["params"]], args.grad_clip)
         opt.step()
         if dev == "cuda":
             torch.cuda.synchronize()
         train_s += time.perf_counter() - t0
         step += 1
-        li = loss.item()
+        li = ce.item()  # train_ema tracks CE only, comparable with E0
         run_loss = li if run_loss is None else 0.98 * run_loss + 0.02 * li
+        if dyn is not None:
+            ai = (l_h.item(), l_kl.item())
+            run_aux = ai if run_aux is None else tuple(0.98 * a + 0.02 * b for a, b in zip(run_aux, ai))
         if step % 50 == 0:
-            print(f"step {step}/{total} loss {run_loss:.4f} gnorm {gnorm:.3f} "
+            aux_s = f"next_h {run_aux[0]:.4f} kl {run_aux[1]:.4f} " if run_aux else ""
+            print(f"step {step}/{total} ce {run_loss:.4f} {aux_s}gnorm {gnorm:.3f} "
                   f"lr {opt.param_groups[0]['lr']:.2e} tok/s {B * T * step / train_s:,.0f}", flush=True)
         if step % args.eval_every == 0 or step == end:
             te0 = time.perf_counter()
             tce = stream_ce(model, tune, dev, n_targets=args.eval_tokens)
             hist.append({"step": step, "tokens": step * B * T, "train_ema": run_loss, "tune_prefix_ce": tce,
-                         "train_s": train_s, "eval_s": time.perf_counter() - te0})
+                         "train_s": train_s, "eval_s": time.perf_counter() - te0}
+                        | ({"next_h_ema": run_aux[0], "kl_ema": run_aux[1]} if run_aux else {}))
             print(hist[-1], flush=True)
         if time.perf_counter() - last_ckpt > 60 * args.ckpt_minutes or step == end:
             save_ckpt()
