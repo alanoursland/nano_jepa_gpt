@@ -337,3 +337,57 @@ Selected weight decay:
 - **λ choice:** λ = 0.1 is chosen for the 3-seed arm. It's the only value tried that passes the CE allowance.
 
 **Next:** NextLat λ = 0.1 seeds 1 and 2 (about 29 min each); then the multi-token-prediction control and the compute-matched E0 (1.35× steps), 3 seeds each.
+
+## Results: NextLat λ = 0.1 vs E0, 3 seeds each (2026-11-08)
+
+- **Runs:**
+  - `python train.py --name nextlat_l0.1_s<k> --aux nextlat --lam 0.1 --seed <k> --run-dir 010` for k = 1, 2;
+  - `python probes.py --ckpt-dir runs/010 --models nextlat_l0.1_s1 nextlat_l0.1_s2 --random-init --tag v2_nextlat_l0.1_s12` → `runs/008/probes_v2_nextlat_l0.1_s12.json`.
+- **Budget:** both arms train for **one epoch of fit** (481M tokens) and see the same batches seed for seed. Neither is converged.
+
+**Language modeling** (nats/token, mean ± SD over 3 seeds):
+
+| | val | val_unseen | `train_s` |
+|---|---|---|---|
+| E0 | 1.3648 ± 0.0012 | 1.3845 ± 0.0010 | 1,232 |
+| NextLat λ = 0.1 | 1.3618 ± 0.0025 | 1.3811 ± 0.0022 | 1,683 (+37%) |
+| difference | −0.003 | **−0.003** (about 2.4 SE) | |
+
+NextLat isn't worse; if anything it is slightly better on CE. That passes the 0.02 allowance with room to spare.
+
+**Probes** (mean ± SD over 3 seeds; SE of the difference from both arms' seed SDs; the criterion needs > 2 SE):
+
+| layer, metric | E0 | NextLat λ = 0.1 | difference | difference / SE |
+|---|---|---|---|---|
+| **L4 fut_8** (primary) | 0.250 ± 0.007 | 0.277 ± 0.013 | **+0.026** | **3.1** |
+| **L4 to_end − position** (primary) | 0.266 ± 0.008 | 0.287 ± 0.008 | **+0.021** | **3.2** |
+| L4 fut_1 | 3.090 ± 0.025 | 3.084 ± 0.025 | −0.007 | −0.3 |
+| L4 fut_2 / fut_4 / fut_16 | 1.722 / 0.679 / 0.074 | 1.778 / 0.730 / 0.084 | +0.056 / +0.051 / +0.010 | 4.2 / 5.3 / 4.3 |
+| L6 fut_8 | 0.279 ± 0.000 | 0.355 ± 0.003 | +0.076 | 44 |
+| L6 to_end − position | 0.213 ± 0.012 | 0.286 ± 0.002 | +0.074 | 11 |
+| L6 fut_1 | 3.652 ± 0.002 | 3.640 ± 0.002 | −0.012 | −7.7 |
+| L6 fut_2 / fut_4 / fut_16 | 1.885 / 0.720 / 0.089 | 2.105 / 0.857 / 0.113 | +0.220 / +0.138 / +0.024 | 76 / 47 / 43 |
+
+- **Effective rank** (E0 → NextLat):
+  - L4: 341 / 340 / 342 → 336 / 338 / 337;
+  - L6: 335 / 332 / 334 → 325 / 322 / 324.
+  
+  Slightly more compact at both layers, in all seeds.
+- **Name probes** (reported only; they fail the untrained control) rise at both layers for every seed. At L6, next_name goes from 1.03–1.06 to 1.31–1.32.
+
+**Against criterion v3:** both primary metrics improve by more than 2 SE (3.1 and 3.2), and CE is no worse. So NextLat λ = 0.1 meets the criterion: **more future-predictive linear information at layer 4, at equal data and no CE cost.** With 3 seeds this is exploratory until it replicates with new seeds.
+
+**Reading.**
+- **The effect grows with horizon and with depth.**
+  - At L4, fut_1 is unchanged and the gain shows from fut_2 on.
+  - At L6 it's large and very consistent across seeds: fut_8 +27%, to_end +35% over E0.
+  - At L6, next-token information drops slightly (fut_1 −0.012) while information 2–16 tokens ahead rises a lot, so the last layer trades a little "next token" for much more "what comes later".
+- **The latent loss acts only on the final layer, yet the gain reaches layer 4.** So it's not only a change in the last layer's readout.
+
+**What this doesn't establish:**
+- **Latent prediction specifically:** the multi-token-prediction control could give the same gain.
+- **Equal compute:** NextLat used 37% more `train_s`. A CE-only E0 trained for 1.37× the steps is the same-compute comparison.
+- **Better story state:** these are linear probes; "the model uses this information" needs an intervention test.
+- **Longer training:** all of this is after one epoch.
+
+**Next:** the multi-token-prediction control (3 seeds), then the compute-matched E0 (3 seeds).
