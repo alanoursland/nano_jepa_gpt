@@ -2,12 +2,15 @@
 
   python llmjepa_diag.py --out diag_v3 pilot_pairedauxnone:end pilot_llmjepa_end_l1 ...
       # -> runs/011/<out>.json, copied to reports/010-data/<out>.json
+  python llmjepa_diag.py --split val --out diag_val ...     # held-out pairs (instruct.py --prepare val)
 
 Each argument is a checkpoint in runs/011, optionally ":end" or ":last" for the [PRED] read-out.
 A JEPA checkpoint defaults to its own training read-out (`--jepa-read`; "last" for runs from
 before the flag existed); a checkpoint without a JEPA term must name one.
 
-On 1,024 fit pairs (fixed sample; training pairs, not held out), for three story read-outs:
+On 1,024 pairs (fixed sample) of --split: fit (the default) samples training pairs; tune or val
+samples held-out pairs, from stories with no exact copy in fit (`unseen`), whose summaries were
+never trained on. For three story read-outs:
 - "pred": EOT + story + [PRED] x k (+ EOT), read as in training. A checkpoint without a JEPA term
   has no trained [PRED] embeddings; it gets ones initialized like a fresh run's with a fixed seed
   (PRED_SEED). That baseline is a random read-out, not a trained one.
@@ -79,15 +82,23 @@ def embed(m, pred, stream, pairs, rows, k, end):
 
 def main():
     argv = sys.argv[1:]
-    out_name = "diag"
-    if argv[:1] == ["--out"]:
-        out_name, argv = argv[1], argv[2:]
+    out_name, split = "diag", "fit"
+    while argv[:1] in (["--out"], ["--split"]):
+        if argv[0] == "--out":
+            out_name = argv[1]
+        else:
+            split = argv[1]
+        argv = argv[2:]
     d = data.tok_dir(4096)
-    stream, pairs = np.load(d / "fit_paired.npy"), dict(np.load(d / "fit_pairs.npz"))
+    stream, pairs = np.load(d / f"{split}_paired.npy"), dict(np.load(d / f"{split}_pairs.npz"))
     ok = eligible_pairs(pairs, len(stream), K, 512, end=True)  # the stricter filter, so every read-out uses the same pairs
+    if split != "fit":
+        ok = ok[pairs["unseen"][ok]]  # held out: no exact copy of the story in fit
     rows = ok[np.random.default_rng(PAIR_SEED).choice(len(ok), N_PAIRS, replace=False)]
     out = {"settings": {"k": K, "n_pairs": N_PAIRS, "pair_seed": PAIR_SEED, "pred_seed_for_untrained": PRED_SEED,
-                        "pairs": "fit (training) pairs, not held out"}}
+                        "split": split, "eligible_pairs": int(len(ok)),
+                        "pairs": "fit (training) pairs, not held out" if split == "fit" else
+                                 f"{split} pairs whose story has no exact copy in fit (held out)"}}
     for spec in argv:
         name, _, read = spec.partition(":")
         ck = torch.load(ROOT / "runs" / "011" / f"{name}.pt", map_location="cuda")

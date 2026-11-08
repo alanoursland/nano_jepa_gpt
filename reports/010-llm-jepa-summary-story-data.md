@@ -143,3 +143,27 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
 1. **A held-out alignment set:** val stories that have a summary in TinyStoriesInstruct, excluding the ones val shares with fit. The same diagnostics on those pairs.
 2. **Full one-epoch runs** of E0-paired and LLM-JEPA with the authors' read-out (about 25 and 50 min), then probes, CE, and held-out retrieval.
 3. **An anti-collapse variant** (VICReg / SIGReg), as a labeled departure from the published construction, if the concentration turns out to limit discrimination.
+
+## Held-out alignment set (2026-11-08)
+
+- **Build:** `python instruct.py --prepare tune val` → `data/tok4096/{tune,val}_paired.npy`, `{tune,val}_pairs.npz`, `*_paired_meta.json`, about 1 min each.
+  - Same construction as fit: the split's own story tokens, followed by the summary of a matching instruct record.
+  - Each pair also carries `unseen`, which is True when its story has no exact copy in fit (`data.unseen_mask`).
+- **Held-out pairs are the `unseen` ones.** Neither their stories nor their summaries were trained on; the fit stream contains only fit stories' summaries.
+  - val: 20,754 of 21,990 stories have a summary; 14,528 of those are unseen, and 14,213 fit the window with the closing-EOT read-out.
+  - tune: 18,895 have a summary; 13,573 are unseen.
+- **Not checked:** whether an unseen story's *summary text* happens to equal some fit story's summary.
+- **Diagnostics:** `python llmjepa_diag.py --split val --out diag_val_v1 pilot_pairedauxnone:last pilot_pairedauxnone:end pilot_pairedauxllmjepa pilot_llmjepa_end_l1 pilot_llmjepa_end_l0.1` → `reports/010-data/diag_val_v1.json`. The sample is 1,024 held-out val pairs, with otherwise the same settings as `diag_v3`.
+
+Centered retrieval, top-1 / top-10 among 1,024. With 1,024 pairs, a top-1 rate near 0.2 has a binomial SE of about 0.013; seed-to-seed variation isn't measured.
+
+| checkpoint (300-step pilots) | fit pairs: eot (no [PRED]) | **val held out: eot (no [PRED])** | val held out: pred | val held out: last |
+|---|---|---|---|---|
+| E0-paired | 0.15 / 0.44 | **0.16 / 0.45** | 0.14–0.15 (random [PRED]) | 0.11–0.14 |
+| LLM-JEPA λ = 1, first read-out | 0.10 / 0.34 | 0.10 / 0.36 | 0.17 / 0.49 | 0.06 |
+| **LLM-JEPA λ = 1, authors' read-out** | 0.30 / 0.64 | **0.29 / 0.64** | 0.28 / 0.65 | 0.08 |
+| **LLM-JEPA λ = 0.1, authors' read-out** | 0.19 / 0.51 | **0.23 / 0.56** | 0.27 / 0.62 | 0.13 |
+
+- **The retrieval gain carries over to held-out pairs.** On unseen val stories and summaries, the controlled no-`[PRED]` read-out gives 0.29 (λ = 1) and 0.23 (λ = 0.1), against 0.16 for E0-paired. The fit-pair numbers aren't higher than the held-out ones, so after 300 steps this isn't memorization of training pairs.
+- **The first read-out's pattern also holds out:** below baseline on the controlled read-out (0.10), and slightly above it only through its own trained `[PRED]` (0.17).
+- **What this establishes:** at 300 steps and one seed, the LLM-JEPA term with the authors' read-out makes a story's closing-EOT state more predictive of its own summary's closing-EOT state, among held-out stories. **What it doesn't:** better language modeling, better probes, or anything about the full run. Those need the one-epoch runs.

@@ -2,6 +2,7 @@
 
   python instruct.py              # -> runs/011/coverage.json
   python instruct.py --prepare    # -> data/tok4096/fit_paired.npy, fit_pairs.npz (report 010)
+  python instruct.py --prepare tune val    # held-out pairs for alignment evaluation
 
 Files: data/instruct/TinyStories-Instruct-{train,valid}.txt, downloaded from the HF repo. Records
 are separated by EOT; each is a set of "Name: value" fields in varying order (Features, Words,
@@ -63,26 +64,29 @@ def key(story):
 SUMMARY_PREFIX = "\nSummary: "
 
 
-def prepare_paired(vocab_size=4096):
-    """The paired fit stream: E0's fit stream with "\\nSummary: <summary>" after every story that has
-    one (93%). Story tokens are copied from fit.npy, so they are exactly E0's; only the summary part
-    is tokenized (on its own, so the boundary can't merge into story tokens).
+def prepare_paired(split="fit", vocab_size=4096):
+    """The paired stream of one of our splits: its token stream with "\\nSummary: <summary>" after
+    every story that has one (93% of fit). Story tokens are copied from <split>.npy, so they are
+    exactly E0's; only the summary part is tokenized (on its own, so the boundary can't merge into
+    story tokens).
 
-    fit_pairs.npz holds, per paired story, offsets into the paired stream: story tokens are
+    <split>_pairs.npz holds, per paired story, offsets into the paired stream: story tokens are
     stream[story_lo:story_hi] (stream[story_lo - 1] is the EOT before it) and the summary part is
-    stream[sum_lo:sum_hi]. Only instruct records whose story is in our fit are used; a story's
-    first record wins if there are several.
+    stream[sum_lo:sum_hi]. A story's summary comes from any instruct record (train or valid file)
+    with the same story text; the first record wins if there are several. For tune and val there is
+    also `unseen`: True if the story has no exact copy in fit (`data.unseen_mask`). Held-out
+    alignment is evaluated on those only, since fit trains on the copies' summaries.
     """
     from tokenizers import Tokenizer
     d = data.tok_dir(vocab_size)
     t0 = time.perf_counter()
     summary = {}
-    for split in ["train", "valid"]:
-        for rec in records(split):
+    for f in ["train", "valid"]:
+        for rec in records(f):
             if "Story" in rec and "Summary" in rec:
                 summary.setdefault(key(rec["Story"]), rec["Summary"])
-    texts = data.load_split_texts("fit")
-    fit = data.load_tokens("fit", vocab_size)
+    texts = data.load_split_texts(split)
+    fit = data.load_tokens(split, vocab_size)
     bounds = data.story_bounds(fit)
     assert len(bounds) == len(texts)
     tok = Tokenizer.from_file(str(d / "tokenizer.json"))
@@ -94,25 +98,33 @@ def prepare_paired(vocab_size=4096):
             sum_ids[i] = np.array(enc.ids, dtype=np.uint16)
     parts, pos = [np.zeros(1, np.uint16)], 1
     cols = {k: [] for k in ["story_lo", "story_hi", "sum_lo", "sum_hi"]}
+    unseen = data.unseen_mask(split, vocab_size) if split != "fit" else None
+    if unseen is not None:
+        assert len(unseen) == len(bounds)
+        cols["unseen"] = []
     for i, (lo, hi) in enumerate(bounds):
         parts.append(fit[lo:hi])
         s_lo, s_hi = pos, pos + hi - lo
         pos = s_hi
         if i in sum_ids:
             parts.append(sum_ids[i])
-            for k, v in zip(cols, [s_lo, s_hi, pos, pos + len(sum_ids[i])]):
+            for k, v in zip(["story_lo", "story_hi", "sum_lo", "sum_hi"], [s_lo, s_hi, pos, pos + len(sum_ids[i])]):
                 cols[k].append(v)
+            if unseen is not None:
+                cols["unseen"].append(bool(unseen[i]))
             pos += len(sum_ids[i])
         parts.append(np.zeros(1, np.uint16))
         pos += 1
     stream = np.concatenate(parts)
     assert stream.size == pos
-    np.save(d / "fit_paired.npy", stream)
-    np.savez(d / "fit_pairs.npz", **{k: np.array(v, dtype=np.int64) for k, v in cols.items()})
-    info = {"fit_stories": len(bounds), "paired_stories": len(which), "fit_tokens": int(fit.size),
+    np.save(d / f"{split}_paired.npy", stream)
+    np.savez(d / f"{split}_pairs.npz", **{k: np.array(v, dtype=bool if k == "unseen" else np.int64) for k, v in cols.items()})
+    info = {f"{split}_stories": len(bounds), "paired_stories": len(which), f"{split}_tokens": int(fit.size),
             "paired_tokens": int(stream.size), "summary_tokens": int(sum(len(v) for v in sum_ids.values())),
             "prepare_s": time.perf_counter() - t0}
-    (d / "fit_paired_meta.json").write_text(json.dumps(info, indent=1))
+    if unseen is not None:
+        info |= {"unseen_stories": int(unseen.sum()), "paired_unseen_stories": int(sum(cols["unseen"]))}
+    (d / f"{split}_paired_meta.json").write_text(json.dumps(info, indent=1))
     print(info)
     return info
 
@@ -149,8 +161,10 @@ def main():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prepare", action="store_true")
-    if ap.parse_args().prepare:
-        prepare_paired()
+    ap.add_argument("--prepare", nargs="*", default=None, help="splits to pair (default: fit)")
+    a = ap.parse_args()
+    if a.prepare is not None:
+        for split in a.prepare or ["fit"]:
+            prepare_paired(split)
     else:
         main()
