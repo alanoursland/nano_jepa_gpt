@@ -1,9 +1,9 @@
 # 009 — Behavior screen: was/were agreement and object location (E0)
 
 - **Date:** 2026-11-07
-- **Commit:** working tree (uncommitted: `interpretability/`, `tests/test_behavior.py`, `tests/test_hooks.py`)
-- **Code:** `interpretability/tasks.py`, `interpretability/behavior.py`; patching: `interpretability/hooks.py`, `interpretability/interventions.py`, `interpretability/agreement_patching.py`
-- **Reproduce:** `python -m pytest -q`; `python -m interpretability.behavior` → `runs/009/screen.json`, `runs/009/items.jsonl` (every item with both models' margins); `python -m interpretability.agreement_patching --model d384_l6` (and `d512_l8`) → `runs/009/patching_<model>.json`
+- **Commit:** working tree (uncommitted: `interpretability/`, `tests/test_behavior.py`, `tests/test_hooks.py`, `tests/test_ablation.py`; query/key: `interpretability/agreement_qk.py`)
+- **Code:** `interpretability/tasks.py`, `interpretability/behavior.py`; patching: `interpretability/hooks.py`, `interpretability/interventions.py`, `interpretability/agreement_patching.py`; ablation and role tests: `interpretability/agreement_ablation.py`
+- **Reproduce:** `python -m pytest -q`; `python -m interpretability.behavior` → `runs/009/screen.json`, `runs/009/items.jsonl` (every item with both models' margins); `python -m interpretability.agreement_patching --model d384_l6` (and `d512_l8`) → `runs/009/patching_<model>.json`; `python -m interpretability.agreement_ablation --model d384_l6 --k 1` (and `--model d512_l8 --k 4`) → `runs/009/ablation_<model>.json`; `python -m interpretability.agreement_qk --model d384_l6 --heads L4H2` (and `--model d512_l8 --heads L4H1 L5H1`) → `runs/009/qk_<model>.json` (logs alongside)
 - **Environment:** as 007; fp32 forward, no hooks. Scoring both models takes a few seconds.
 - **Plan:** `notes/linguistic-interpretability-plan.md`, Phase 0 "hook-free feasibility screen". All items here are **discovery data**: they choose tasks, they don't confirm anything.
 
@@ -110,13 +110,133 @@ Conflicting-cell agreement accuracy by preposition:
 - Attraction is then the local term outweighing the transported one. That fits the behavior: the distractor wins on conflicting cells.
 - d512_l8 transports more redundantly and is less attracted (0.30 vs 0.14 correct). Whether the redundancy causes the improvement isn't tested.
 
-**Not yet established:**
+**Open questions after this sweep** (answered in the next section):
 - whether L4H2 is *necessary* (an ablation, not just a donor patch);
-- whether its query/key selects "subject" or just "first noun" or "position 2" (same-length prompts confound these);
-- held-out prepositions, preambles and longer distractor phrases;
-- whether the 6.6 vs 2.5 imbalance predicts per-item errors.
+- whether its query/key selects "subject" or just "first noun" or "position 2" (same-length prompts confound these).
 
-These are the next tests, on fresh items.
+Still open: held-out prepositions, preambles and longer distractor phrases; whether the 6.6 vs 2.5 imbalance predicts per-item errors.
+
+## Results: ablation and role tests (exploratory)
+
+**Design** (`interpretability/agreement_ablation.py`):
+- **Heads tested:** the top heads of the seed-1 subject patching sweep above, chosen before seeing these data. d384_l6: L4H2. d512_l8: L4H1, L5H1, L3H6, L6H6, ablated together.
+- **Items:** fresh, seed 2, 120 groups per template; ablation references use seed 3. One-token prepositions, no preamble.
+- **Templates:** verb predicted after the last token. Each noun's number is crossed singular/plural within a group.
+  - *base*: "The {s} {p} the {d}", with the subject at position 2 (counting EOT as 0), the first noun.
+  - *clause*: "When the {f} came, the {s} {p} the {d}". The subject moves to position 7 and an earlier noun f comes first.
+  - *possessive*: "The {f}'s {s} {p} the {d}". The first noun is the possessor and the subject is the head noun. Confound: the marker ("'s" vs "'") also changes with f's number.
+- **Effect of a noun:** mean of logit(were) − logit(was) with that noun plural minus singular, averaged over the other nouns; ± is the SE over groups.
+- **Ablations:** the head's output is replaced, at all positions or at the verb position only, in one of two ways:
+  - *mean*: its per-position mean over a balanced reference set;
+  - *resample*: its output on a random reference prompt, averaged over 10 draws.
+  - The two ablations and both position choices agree within 0.1 everywhere, so the table shows mean ablation at all positions.
+
+**d384_l6, L4H2:**
+
+| | base | clause | possessive |
+|---|---|---|---|
+| clean effect: first noun f | – | +0.28 ± 0.03 | +1.52 ± 0.06 |
+| clean effect: subject s | +2.75 ± 0.10 | +2.98 ± 0.09 | +1.59 ± 0.07 |
+| clean effect: distractor d | +6.34 ± 0.14 | +7.30 ± 0.13 | +6.18 ± 0.14 |
+| L4H2 attention from verb: f / s / d | – / 0.42 / 0.05 | 0.12 / 0.39 / 0.05 | 0.28 / 0.26 / 0.04 |
+| L4H2 patch carries: f / s | – / +1.73 | +0.35 / +1.65 | +1.09 / +0.91 |
+| subject effect after ablating L4H2 | +1.01 (−63%) | +1.32 (−56%) | +0.67 (−58%) |
+| distractor effect after ablation | +6.20 | +7.15 | +6.04 |
+| conflicting-cell accuracy, clean → ablated | 0.12 → 0.04 | 0.12 → 0.03 | 0.11 → 0.07 |
+
+- **Necessity:** L4H2 is necessary for most of the subject's effect on the verb, and it is the only head that matters this much.
+  - Single-head mean ablation of all 36 heads on the base template: L4H2 removes 1.74 of the 2.75. The next is L3H5 at 0.58; every other head is under 0.25.
+  - Ablating L4H2 only at the verb position does as much as ablating it everywhere, so it acts at the verb: it is the read, not something upstream.
+  - The distractor effect barely moves (−0.1). So L4H2 carries the earlier noun's number and isn't part of the local signal.
+  - About 1.0 of the subject effect survives ablation, so the head isn't the whole path.
+- **Not position 2:** in *clause*, where the subject sits at position 7, L4H2 still attends to it (0.39) and carries its number (+1.65).
+- **Not simply the first noun:** in *clause*, the earlier noun gets 0.12 attention, carries +0.35 through L4H2, and barely moves the verb (+0.28).
+- **Not the syntactic head of the subject phrase either:**
+  - In *possessive*, the verb is as sensitive to the possessor as to the head noun (+1.52 vs +1.59). L4H2 splits its attention evenly (0.28 / 0.26) and carries both (+1.09 / +0.91).
+  - Part of the possessor effect may come from the marker token, so this needs a marker-free control.
+  - The model, and the head, treat "boy's dogs" as two candidate nouns in the subject phrase, not as head plus modifier.
+- **Reading:**
+  - L4H2 behaves like "attend from the verb slot to the noun(s) of the current clause's subject phrase, before the prepositional phrase", and copies their number.
+  - It skips the subordinate-clause noun and the distractor. It does not pick out the syntactic head.
+  - This is level C (causal necessity at one site on two shifted templates), not yet M: the query/key features that make it skip the distractor and the clause noun aren't identified.
+
+**d512_l8, four heads jointly** (base / clause / possessive):
+- Subject effect clean: +2.97 / +2.60 / +1.66. After ablating the four heads: +0.84 / +0.80 / +0.61, a drop of 72% / 69% / 63%.
+- The single-head sweep agrees with the seed-1 choice: L4H1 removes 0.89 and L5H1 0.54, then L3H6 0.27, L6H6 0.26 and L2H7 0.17.
+- The roles are not as clean as in d384:
+  - L4H1 also attends to the distractor (0.26–0.28) and carries +0.78–0.90 of its effect.
+  - Ablating the set lowers the distractor effect from +4.49 to +3.58 and costs accuracy on matching cells (S_S 1.00 → 0.93).
+  - L5H1 is the nearest analogue of d384's L4H2: subject 0.49, distractor 0.06 in *base*.
+- *clause* and *possessive* give the same pattern as d384: the clause noun is ignored (f +0.22) and the possessor counts as much as the head noun (+1.64 vs +1.66).
+- The base-template conflicting accuracy here is P_S 0.62 and S_P 0.05. It's higher than the screen's P_S 0.48 because these items have no preamble and only one-token prepositions.
+
+## Results: marker-free possessor control and L4H2 query/key (exploratory)
+
+**How to read positions.** This follows the hyperdiagram project's convention (`sentence_hyperdiagrams/notes/backward_annotation.md`, `data_model.md`):
+- A linking label sits on the right edge of its constituent and points back to a *label* on an earlier token, not to a word. For example, "SUBJECT NOUN ARTICLE 3" sits on the noun, and the PP's label sits on its last noun.
+- So the state at a position by layer 4 can hold features about its neighbours.
+- That's why the tests below ask *which positions' states* carry a noun's number and what makes the head select a position. They don't assume a word is read at its own position.
+
+**Templates added to `agreement_ablation.py`:**
+- *poss_irregular*: "The {child|children}'s {s} {p} the {d}", and the same with person/people. The marker is "'s" in both numbers.
+- *poss_pronoun*: "{His|Her / Their} {s} {p} the {d}". The possessor's number is on a pronoun, with no marker.
+
+| d384_l6 | possessive ("'s" / "'") | poss_irregular (same "'s") | poss_pronoun |
+|---|---|---|---|
+| clean effect: possessor f | +1.52 | +1.21 ± 0.08 | +0.16 ± 0.04 |
+| clean effect: subject s | +1.59 | +1.81 ± 0.08 | +1.86 ± 0.09 |
+| L4H2 attention from verb: f / s / d | 0.28 / 0.26 / 0.04 | 0.26 / 0.29 / 0.03 | 0.25 / 0.35 / 0.06 |
+| after ablating L4H2: f / s | +0.45 / +0.67 | +0.19 / +0.78 | +0.22 / +0.71 |
+
+d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_irregular vs +0.29 for poss_pronoun.
+
+**Possessor control.**
+- Possessor number counts without a marker change: "children's dogs" pushes toward *were* almost as much as "dogs" itself. L4H2 carries 84% of that (+1.21 → +0.19).
+- So the earlier possessive result is not a marker artifact. The model treats a full-noun possessor as a second candidate for the subject's number. A possessive pronoun's number (His/Their) barely counts.
+
+**Value side** (L4H2's value vector patched at one source position, with a donor that differs only in one noun's number):
+
+| d384_l6 | at the noun's own position | at the next token | elsewhere |
+|---|---|---|---|
+| subject s, base | +1.08 | +0.17 ("near") | 0 |
+| subject s, clause | +1.21 | +0.09 | 0 |
+| possessor f, poss_irregular | +0.56 | +0.11 ("'s") | ≤ 0.03 |
+| possessor f, poss_pronoun | +0.25 ("His") | −0.31 (at "cat") | 0 |
+
+- A noun's number enters the head mostly from the noun's own position, with a smaller copy on the next token. The next token is where a linking label would sit.
+- The pronoun case is the clearest "label near the word": the head reads the pronoun's number at the *following noun's* position, with the opposite sign.
+- The single-position value patches add up to less than the whole-head patch (base 1.25 vs 1.73). The rest comes from the subject's number also changing the attention pattern.
+
+**Key side:** what makes L4H2 attend to s and not d or the clause noun.
+- The head's input residual is an exact sum of the token embedding, the position embedding, and each earlier head and MLP (tested).
+- *Mean ablation* of any one component inside the keys moves attention by ≤ 0.04. That ablation is the wrong test: a per-position mean over the same template still says "a noun is here", so it can't remove role information.
+- *Swap test:* exchange one component's contribution between the two role positions inside this head's keys only. The table gives the change in attention to s:
+
+| d384_l6 L4H2 | whole residual | token emb. | position emb. | largest components |
+|---|---|---|---|---|
+| base, s ↔ d | −0.37 (0.42 → 0.05: flips) | +0.00 | +0.00 | L3 MLP −0.15, L1H5 +0.14, L2 MLP −0.11, L2H3 −0.09 |
+| clause, s ↔ d | −0.34 | +0.00 | +0.01 | L2H3 −0.12, L1H5 +0.10, L3H2 −0.10 |
+| clause, s ↔ clause noun f | −0.26 (flips) | +0.00 | +0.01 | L1H5 −0.17, L0 MLP −0.08, L3H5 +0.07 |
+| poss_irregular, s ↔ f | −0.04 (keys look alike) | +0.00 | −0.01 | components cancel |
+
+- **Selection is by contextual state, not by the word or its position.** Swapping the whole layer-4 state between subject and distractor moves the attention with it. Swapping only the token embedding or only the position embedding does nothing.
+- So L4H2 keys on features that layers 0–3 wrote at each position: labels, in your terms.
+- These features are distributed. No single component moves attention by more than 0.17. The MLPs in blocks 2–3 and heads L2H3, L2H0 and L3H2 mark the subject position; L1H5 pulls the other way.
+- The clause noun is rejected by different components (L1H5, the block-0 MLP) than the distractor (the block 2–3 MLPs).
+- The possessor and the head noun get near-identical keys. That matches the behavior: the model has no "head of the noun phrase" feature that this head can see.
+
+**Query side:** mean-ablating any one component inside the verb position's query changes attention by ≤ 0.02. That's the same per-position-mean limitation, so the query isn't tested yet.
+
+**d512_l8:**
+- **L5H1** behaves like d384's L4H2. Swapping the whole state between s and d moves 0.43 of attention; the token and position embeddings move none.
+- **L4H1** splits attention between the subject and the current token. In the possessive templates its keys at s and d look alike: a whole-state swap moves only 0.01–0.03.
+- In both heads the selection again comes from contextual components, mainly the block 2–3 MLPs and L2H1/L2H4, not from either embedding.
+
+**Reading:**
+- L4H2 selects positions whose state carries a "noun in the main subject phrase, before the PP" feature. That feature is built by several components in layers 0–3.
+- The verb then reads the number stored in those positions' states.
+- A full-noun possessor gets the same feature as the head noun, so it competes. A pronoun possessor and a subordinate-clause noun don't.
+- The candidate is now one level more specific, but it's still level C: the features are identified only as sums of components, not as named directions.
 
 ## Decisions / next
 
@@ -128,8 +248,10 @@ These are the next tests, on fresh items.
 - **The first mechanism target for validating the tooling: nearest-noun (attraction) agreement in d384_l6.** It's robust, and the answer is known, so it tests the hooks and patching on a mechanism we can check. It's labeled as a study of the model's actual rule, not of structural agreement.
 - **Location:** d512_l8 move/fact and move/search are worth expanding to 100+ groups with new templates. d384_l6 has no location behavior to study at this scale, so it's a capability boundary, not a mechanism comparison. That matters for E1: E1 runs are d384_l6, so a location effect would have to show up as E1 rising above chance.
 - **Step 3 is done:** hooks and the patching harness are built and tested, and a first sweep has run (above).
-- **Next for the attraction study:**
-  1. ablate L4H2 (mean and resample) on fresh items;
-  2. separate subject from first-noun and position-2 with fronted material and "The dog's friend near the trees";
-  3. test whether the per-item ratio of local to transported signal predicts errors;
-  4. replicate on held-out prepositions and preambles.
+- **Attraction study, done:**
+  - the L4H2 ablation and the position-2 / first-noun tests;
+  - the marker-free possessor control and the L4H2 value/key analysis (above).
+- **Attraction study, next:**
+  1. name the key feature: fit a direction separating subject from distractor keys on one template, check it on a held-out template, then test it with DAS or steering. Query side: a swap test between the verb and a non-verb position;
+  2. test whether the per-item ratio of local to transported signal predicts errors;
+  3. replicate on held-out prepositions, preambles and longer distractor phrases.
