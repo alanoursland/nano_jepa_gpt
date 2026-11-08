@@ -182,7 +182,7 @@ Selected weight decay:
 - the ending label only before the last sentence of complete stories; `returns` censored for cut stories;
 - the position-only ridge baseline for `to_end`.
 
-**Cost:** 23 min wall on the 3080 Ti for three systems (d384_l6, d512_l8, d384_l6 untrained).
+**Cost:** 31.4 min wall (1,882 s, `total_s` in the JSON) on the 3080 Ti for three systems (d384_l6, d512_l8, d384_l6 untrained).
 
 **Position-only `to_end` R² = 0.423** (47,456 test positions).
 

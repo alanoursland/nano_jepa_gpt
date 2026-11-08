@@ -167,12 +167,18 @@ def main():
         r["location/all"] = summarize(items, m, lambda it: it.task == "location")
         for form in ["fact", "search"]:
             r[f"location/all/{form}"] = summarize(items, m, lambda it, f=form: it.task == "location" and it.meta["form"] == f)
-        # how often the model's choice matches each shortcut's (location items, per query form)
+        # how often the model's chosen continuation equals each shortcut's prediction (location items,
+        # per query form). A shortcut can predict a container that is neither candidate (first
+        # placement in two_moves); those items count as disagreement and are also reported apart.
         agree = {}
         for form in ["fact", "search"]:
             li = [i for i, it in enumerate(items) if it.task == "location" and it.meta["form"] == form]
             for k in shortcuts(items[li[0]]):
-                agree[f"{form}/{k}"] = float(np.mean([(shortcuts(items[i])[k] == items[i].correct) == (m[i] > 0) for i in li]))
+                pred = [shortcuts(items[i])[k] for i in li]
+                chosen = [items[i].correct if m[i] > 0 else items[i].foil for i in li]
+                agree[f"{form}/{k}"] = float(np.mean([p == c for p, c in zip(pred, chosen)]))
+                agree[f"{form}/{k}/out_of_candidates"] = float(np.mean([p not in (items[i].correct, items[i].foil)
+                                                                         for p, i in zip(pred, li)]))
         out.setdefault("shortcut_agreement", {})[name] = agree
         for form in ["fact", "search"]:
             for rec in [True, False]:

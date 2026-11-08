@@ -23,6 +23,13 @@
 >    - The pronoun result is two opposing contributions, not exclusion.
 >    - Hyperdiagram labels are hypotheses, not findings.
 >
+>
+> **Third review (2026-11-07), also verified and fixed:**
+> 6. **Shortcut-agreement scoring counted every wrong shortcut answer as the foil.** First placement in two_moves predicts a third container, which is neither candidate. Agreement now compares the shortcut's prediction with the model's chosen continuation, and out-of-candidate predictions are reported separately (`behavior.py`). This changed the agreement table only, not model or shortcut accuracies.
+> 7. **failed_move left the object's location ambiguous.** "Tried to put it in B, but it did not fit" doesn't say the object stayed in A. Both phrasings now say explicitly that the object was left where it was. Only this level was regenerated (the first version is kept in `runs/009/screen_v1.json`, `items_v1.jsonl`).
+> 8. **The per-cell location gate can't be passed by construction**, since every cell has a shortcut scoring 1.00. So "no cell passed" shows the cells can't separate the capability from their shortcuts. It is not further evidence that the models lack it.
+> 9. **The interaction share was misstated** as "a quarter to a third". It is 27–33% in base and clause and 45–47% in the possessives.
+>
 > Corrected passages are marked inline.
 
 ## Hypothesis
@@ -43,7 +50,7 @@ Before building interpretability tooling, check which candidate abilities the E0
   - one move then irrelevant filler;
   - two moves among three containers (foil = the previous location);
   - *other_object* (added after review): after the move, a different object is put in the old container;
-  - *failed_move* (added after review): the move is only attempted ("wanted to put the hat in the jar, but the jar was too small").
+  - *failed_move* (added after review; wording fixed after the third review): the move is only considered and the object is explicitly left in place ("wanted to put the hat in the jar, but the jar was too small, so Tom left the hat where it was"; or "was going to put the hat in the jar, but it was too small for the hat, so Tom did not move the hat").
 - **Shortcuts scored per cell:** last-mentioned container, last placement (any object), last placement of the queried object, and first placement of the queried object.
   - The first four levels are solved 100% by last placement.
   - *other_object* defeats last placement and last mention, but not last placement of the queried object, which is also a legitimate retrieval strategy.
@@ -77,12 +84,14 @@ Accuracy [95% group-bootstrap interval], mean margin in nats.
 | location two moves / search | 0.54 [0.50, 0.60] | 0.64 [0.56, 0.72] |
 | location other_object / fact | 0.30 [0.20, 0.40] | 0.36 [0.28, 0.44] |
 | location other_object / search | 0.18 [0.10, 0.28] | 0.50 [0.40, 0.60] |
-| location failed_move / fact | 0.34 [0.24, 0.42] | 0.28 [0.18, 0.38] |
-| location failed_move / search | 0.48 [0.44, 0.50] | 0.36 [0.28, 0.44] |
-| location, all six levels | 0.44 [0.41, 0.48] | 0.55 [0.51, 0.59] |
+| location failed_move / fact | 0.40 [0.32, 0.48] | 0.44 [0.34, 0.54] |
+| location failed_move / search | 0.50 [0.50, 0.50] | 0.42 [0.34, 0.48] |
+| location, all six levels | 0.45 [0.42, 0.48] | 0.57 [0.54, 0.61] |
 
 - **The gate now requires beating the best shortcut** (`behavior.summarize`): the confidence interval's lower bound must exceed the best shortcut's accuracy in that cell.
 - **No location cell passes in either model.** The best shortcut is 1.00 in every cell and 0.83 pooled.
+  - *Corrected:* within a cell this can't happen by construction, so it shows the cells are uninformative, not that the models lack the ability.
+  - Pooled over all six levels the gate is passable, since no fixed shortcut exceeds 0.83. Neither model reaches it: lower bounds are 0.42 and 0.54.
 - **The first four levels are unchanged.** They are the same items and the same scores; the new levels are generated after them.
 
 Location accuracy pooled over all six levels, by whether the last-mentioned container is the answer or the foil. The added levels always put the last mention on the foil, so the "foil" row changed from the first version.
@@ -90,14 +99,16 @@ Location accuracy pooled over all six levels, by whether the last-mentioned cont
 | | d384 fact | d384 search | d512 fact | d512 search |
 |---|---|---|---|---|
 | recency on answer | 0.54 | 0.51 | 0.69 | 0.70 |
-| recency on foil | 0.39 | 0.41 | 0.43 | 0.52 |
+| recency on foil | 0.41 | 0.41 | 0.47 | 0.54 |
 
-How often each model's choice agrees with each shortcut's, over all location items. Chance is about 0.5; a model that followed one shortcut exactly would score 1.00 for it.
+How often each model's chosen continuation equals each shortcut's prediction, over all location items. Chance is about 0.5; a model that followed one shortcut exactly would score 1.00 for it.
+- *Corrected:* the first version counted a shortcut as agreeing whenever both were wrong, even when the shortcut named a third container.
+- First placement names a container that is neither candidate on 17% of items (all of two_moves); those items count as disagreement.
 
 | | last mentioned | last placement | last placement of object | first placement of object |
 |---|---|---|---|---|
-| d384 fact / search | 0.58 / 0.56 | 0.56 / 0.56 | 0.50 / 0.45 | 0.54 / 0.60 |
-| d512 fact / search | 0.61 / 0.56 | 0.64 / 0.63 | 0.60 / 0.63 | 0.48 / 0.36 |
+| d384 fact / search | 0.57 / 0.56 | 0.55 / 0.55 | 0.49 / 0.45 | 0.46 / 0.53 |
+| d512 fact / search | 0.58 / 0.55 | 0.62 / 0.62 | 0.57 / 0.62 | 0.43 / 0.31 |
 
 Conflicting-cell agreement accuracy by preposition:
 - d384: 0.06–0.19 (lowest "behind");
@@ -113,7 +124,7 @@ Conflicting-cell agreement accuracy by preposition:
 3. **No location task passes the screening gate in either model, and the screen doesn't separate state tracking from extracting the last placement.** *Corrected after review; the first version said d384 "doesn't do it" and that d512 passes on move/search.*
    - **d384:** above chance on some cells (place/fact 0.62, place/search 0.66, move/fact 0.60) and below chance on others. That's exploratory, task-specific behavior, not "no location behavior". It's just nothing that passes this screen.
    - **d512:** above chance on the first four levels, best on move/search (0.82). But in those levels the answer is always the last placement.
-   - **Where last mention and last placement both point to the foil, d512 drops below chance:** other_object 0.36/0.50, failed_move 0.28/0.36. Its choices agree with last placement more often (0.63–0.64) than with any state-tracking-compatible rule.
+   - **Where last mention and last placement both point to the foil, d512 is at or below chance:** other_object 0.36/0.50, failed_move 0.44/0.42 (with the unambiguous wording). Its choices agree with last placement more often (0.62) than with any other scored rule.
    - The data fit a recency/last-placement heuristic better than tracking updates. They don't show which strategy the model uses.
 4. **The search query has its own confound.** d512 does well on move/search but is at chance on the simplest search cell (place/search, 0.48), while place/fact is 0.72. A plausible cause is TinyStories' lost-object trope: characters often "looked in the" wrong place first. This is the interface problem the plan warns about. The fact and search forms shouldn't be pooled.
 5. **What is solid behavior:** agreement with the nearest noun. On the conflicting cells, the nearest-noun prediction wins 86% (d384) and 70% (d512), and on matching cells both models are perfect. That's a robust, well-defined behavior with a known answer, which the plan allows as a failure-mechanism study.
@@ -268,7 +279,7 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
 
 - **Patching the verb position alone reproduces the whole-head effect** (within 0.04). The head's influence on this decision goes through its output at the verb position.
 - **The carried number is mostly in the values.** A changed pattern alone does nothing useful (−0.10 to −0.18).
-- **A quarter to a third of the effect is interaction.** Donor values count for more when they're attended with the donor's own pattern, so routing and content aren't separable here.
+- **Interaction is 33% and 27% of the effect in base and clause, and 45% and 47% in the two possessives.** *Corrected; the first version said "a quarter to a third".* Donor values count for more when they're attended with the donor's own pattern, so routing and content aren't separable here. The interaction is strongest where the subject phrase has two nouns.
 - d512's L4H1 and L5H1 show the same structure, with smaller interactions (+0.07 to +0.40).
 
 **Key side:** what makes L4H2 attend to s and not d or the clause noun.
@@ -327,14 +338,16 @@ d512_l8 shows the same pattern. The possessor's clean effect is +1.74 for poss_i
   - generate answers from an executable world model;
   - add multiple objects, moves of irrelevant objects and no-op events;
   - query objects whose latest relevant update isn't the final event;
-  - score all four shortcuts in every cell.
+  - score all four shortcuts in every cell;
+  - mix event types within the primary evaluation distribution, so every fixed shortcut fails on part of it (third review);
+  - report two claims apart: correct retrieval of the queried object's latest valid location, which a legitimate retrieval algorithm can achieve without beating "last placement of the object", and evidence of an incrementally maintained state, which needs internal evidence.
 - No location task passes the corrected gate in either model. That's "nothing passed this screen", not a capability boundary. An E1 location claim needs the redesigned screen.
 - **Step 3 is done:** hooks and the patching harness are built and tested, and a first sweep has run (above).
 - **Attraction study, done:**
   - the L4H2 ablation and the position-2 / first-noun tests;
   - the marker-free possessor control and the L4H2 value/key analysis (above).
 - **Attraction study, next:** turn this into a frozen, held-out-confirmed explanation before extending it.
-  - **Data:** everything in this report is discovery data. Development and sealed confirmation sets hold out whole template families and noun-role combinations.
+  - **Data:** everything in this report is discovery data. Development and sealed confirmation sets hold out new vocabulary and new constructions; see the draft protocol for what is and isn't held out.
   - **Freeze first:** the primary claim, metric, components and exclusions.
   - **Controls:**
     - noun-only and distance-without-attractor controls;

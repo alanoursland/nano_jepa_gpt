@@ -77,7 +77,8 @@ def location_items(n_groups=25, seed=0):
     answer, so "last placement" solves them all (report 009 correction). Two levels where the
     last placement and the last mention are both the foil:
       other_object  after the move, a different object is put in the old container
-      failed_move   the move is only attempted ("wanted to put ... but the X was too small")
+      failed_move   the move is only considered and the object is explicitly left untouched
+                    ("wanted to put ... but the X was too small, so ... left the O where it was")
     They are generated after the first four, so the earlier items are unchanged.
     """
     rng = np.random.default_rng(seed)
@@ -112,8 +113,9 @@ def location_items(n_groups=25, seed=0):
                     answer, foil = b, a
                 elif level == "failed_move":  # o stays in a; the move to b is only attempted
                     story = f"{x} had a {a} and a {b}. {x} put the {o} in the {a}."
-                    story += f" Then {x} wanted to put the {o} in the {b}, but the {b} was too small." if g % 2 == 0 else \
-                             f" Then {x} tried to put the {o} in the {b}, but it did not fit in the {b}."
+                    # the object is never picked up, so it can only still be in a
+                    story += f" Then {x} wanted to put the {o} in the {b}, but the {b} was too small, so {x} left the {o} where it was." if g % 2 == 0 else \
+                             f" Then {x} was going to put the {o} in the {b}, but it was too small for the {o}, so {x} did not move the {o}."
                     answer, foil = a, b
                 else:  # two moves: a -> b -> c, foil is the previous location b
                     story = f"{x} had a {a}, a {b} and a {c}. {x} put the {o} in the {a}. Then {x} moved it to the {b}."
