@@ -9,8 +9,8 @@ A JEPA checkpoint defaults to its own training read-out (`--jepa-read`; "last" f
 before the flag existed); a checkpoint without a JEPA term must name one.
 
 On 1,024 pairs (fixed sample) of --split: fit (the default) samples training pairs; tune or val
-samples held-out pairs, from stories with no exact copy in fit (`unseen`), whose summaries were
-never trained on. For three story read-outs:
+samples held-out pairs: the story has no exact copy in fit (`unseen`) and the summary's tokens
+occur as no fit summary (`summary_unseen`). For three story read-outs:
 - "pred": EOT + story + [PRED] x k (+ EOT), read as in training. A checkpoint without a JEPA term
   has no trained [PRED] embeddings; it gets ones initialized like a fresh run's with a fixed seed
   (PRED_SEED). That baseline is a random read-out, not a trained one.
@@ -48,8 +48,11 @@ def stats(X):
 
 
 def retrieval(P, Q):
+    """Rank of each row's own summary among all candidates. Ties count against it (a wrong candidate
+    scoring equal to the right one ranks ahead), so identical embeddings score 0, not 1."""
     S = F.normalize(P, dim=1) @ F.normalize(Q, dim=1).T
-    rank = (S > S.diag()[:, None]).sum(1)
+    diag = S.diag()[:, None]
+    rank = (S >= diag).sum(1) - 1  # minus the row's own summary
     return {"top1": (rank == 0).float().mean().item(), "top10": (rank < 10).float().mean().item(),
             "median_rank": rank.float().median().item()}
 
@@ -93,12 +96,12 @@ def main():
     stream, pairs = np.load(d / f"{split}_paired.npy"), dict(np.load(d / f"{split}_pairs.npz"))
     ok = eligible_pairs(pairs, len(stream), K, 512, end=True)  # the stricter filter, so every read-out uses the same pairs
     if split != "fit":
-        ok = ok[pairs["unseen"][ok]]  # held out: no exact copy of the story in fit
+        ok = ok[pairs["unseen"][ok] & pairs["summary_unseen"][ok]]  # held out: neither story nor summary occurs in fit
     rows = ok[np.random.default_rng(PAIR_SEED).choice(len(ok), N_PAIRS, replace=False)]
     out = {"settings": {"k": K, "n_pairs": N_PAIRS, "pair_seed": PAIR_SEED, "pred_seed_for_untrained": PRED_SEED,
                         "split": split, "eligible_pairs": int(len(ok)),
                         "pairs": "fit (training) pairs, not held out" if split == "fit" else
-                                 f"{split} pairs whose story has no exact copy in fit (held out)"}}
+                                 f"{split} pairs whose story and summary occur nowhere in fit (held out)"}}
     for spec in argv:
         name, _, read = spec.partition(":")
         ck = torch.load(ROOT / "runs" / "011" / f"{name}.pt", map_location="cuda")

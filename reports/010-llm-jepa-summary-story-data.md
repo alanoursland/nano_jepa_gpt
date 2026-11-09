@@ -146,24 +146,39 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
 
 ## Held-out alignment set (2026-11-08)
 
+*Revised after review:*
+- *retrieval ranks now count ties against the right answer;*
+- *held-out pairs now also exclude summaries that occur in fit;*
+- *the conclusions are narrowed.*
+
 - **Build:** `python instruct.py --prepare tune val` → `data/tok4096/{tune,val}_paired.npy`, `{tune,val}_pairs.npz`, `*_paired_meta.json`, about 1 min each.
   - Same construction as fit: the split's own story tokens, followed by the summary of a matching instruct record.
-  - Each pair also carries `unseen`, which is True when its story has no exact copy in fit (`data.unseen_mask`).
-- **Held-out pairs are the `unseen` ones.** Neither their stories nor their summaries were trained on; the fit stream contains only fit stories' summaries.
-  - val: 20,754 of 21,990 stories have a summary; 14,528 of those are unseen, and 14,213 fit the window with the closing-EOT read-out.
-  - tune: 18,895 have a summary; 13,573 are unseen.
-- **Not checked:** whether an unseen story's *summary text* happens to equal some fit story's summary.
-- **Diagnostics:** `python llmjepa_diag.py --split val --out diag_val_v1 pilot_pairedauxnone:last pilot_pairedauxnone:end pilot_pairedauxllmjepa pilot_llmjepa_end_l1 pilot_llmjepa_end_l0.1` → `reports/010-data/diag_val_v1.json`. The sample is 1,024 held-out val pairs, with otherwise the same settings as `diag_v3`.
+  - Each pair carries two flags:
+    - `unseen`: its story has no exact copy in fit (`data.unseen_mask`);
+    - `summary_unseen`: its summary's token sequence is no fit pair's summary.
+- **Held-out pairs have both flags.** The prep code enforces this, rather than relying on the sample.
+  - val: 20,754 of 21,990 stories have a summary, and 14,528 of those stories are unseen. Six of those share a summary with a fit pair, leaving **14,522 held-out pairs** (14,207 fit the window with the closing-EOT read-out).
+  - tune: 13,573 unseen and 13,566 held out.
+- **Diagnostics:**
+  - `python llmjepa_diag.py --split val --out diag_val_v2 pilot_pairedauxnone:last pilot_pairedauxnone:end pilot_pairedauxllmjepa pilot_llmjepa_end_l1 pilot_llmjepa_end_l0.1` → `reports/010-data/diag_val_v2.json`;
+  - the fit-pair rerun with the same fix → `diag_v4.json`.
+  - Both use 1,024 sampled pairs.
+- **Tie fix:** retrieval rank now counts a wrong candidate that scores *equal* to the right one as ranking ahead (`retrieval` in `llmjepa_diag.py`; tests in `tests/test_llmjepa_diag.py`). Before, ties counted in favour, so identical embeddings would have scored top-1 = 1. The fix changes two scores, both raw `[PRED]` top-10 values, each by one pair of 1,024: the first-read-out JEPA goes 0.3203 → 0.3193, and λ = 1 with the authors' read-out 0.5498 → 0.5488. So there were ties in raw similarity. All centered scores, and every top-1 score, are unchanged. Unchanged aggregates don't show that no ties occurred elsewhere in the rankings.
+- **Sampling noise:** excluding the six duplicate-summary pairs (a data exclusion, unrelated to the tie fix) changed which 1,024 val pairs are drawn. The earlier sample (`runs/011/diag_val_v1.json`, superseded) differs from this one by 0.01–0.02 top-1. That's in line with the binomial SE of about 0.013–0.014 at these rates. Seed-to-seed training variation isn't measured.
 
-Centered retrieval, top-1 / top-10 among 1,024. With 1,024 pairs, a top-1 rate near 0.2 has a binomial SE of about 0.013; seed-to-seed variation isn't measured.
+Centered retrieval, top-1 / top-10 among 1,024:
 
-| checkpoint (300-step pilots) | fit pairs: eot (no [PRED]) | **val held out: eot (no [PRED])** | val held out: pred | val held out: last |
+| checkpoint (300-step pilots, seed 0) | fit pairs: eot (no [PRED]) | **val held out: eot (no [PRED])** | val held out: pred | val held out: last |
 |---|---|---|---|---|
-| E0-paired | 0.15 / 0.44 | **0.16 / 0.45** | 0.14–0.15 (random [PRED]) | 0.11–0.14 |
-| LLM-JEPA λ = 1, first read-out | 0.10 / 0.34 | 0.10 / 0.36 | 0.17 / 0.49 | 0.06 |
-| **LLM-JEPA λ = 1, authors' read-out** | 0.30 / 0.64 | **0.29 / 0.64** | 0.28 / 0.65 | 0.08 |
-| **LLM-JEPA λ = 0.1, authors' read-out** | 0.19 / 0.51 | **0.23 / 0.56** | 0.27 / 0.62 | 0.13 |
+| E0-paired | 0.149 / 0.44 | **0.165 / 0.48** | 0.15–0.17 (random [PRED]) | 0.11–0.14 |
+| LLM-JEPA λ = 1, first read-out | 0.104 / 0.34 | 0.120 / 0.38 | 0.194 / 0.50 | 0.07 |
+| **LLM-JEPA λ = 1, authors' read-out** | 0.296 / 0.64 | **0.309 / 0.65** | 0.300 / 0.67 | 0.07 |
+| **LLM-JEPA λ = 0.1, authors' read-out** | 0.186 / 0.51 | **0.235 / 0.59** | 0.272 / 0.65 | 0.13 |
 
-- **The retrieval gain carries over to held-out pairs.** On unseen val stories and summaries, the controlled no-`[PRED]` read-out gives 0.29 (λ = 1) and 0.23 (λ = 0.1), against 0.16 for E0-paired. The fit-pair numbers aren't higher than the held-out ones, so after 300 steps this isn't memorization of training pairs.
-- **The first read-out's pattern also holds out:** below baseline on the controlled read-out (0.10), and slightly above it only through its own trained `[PRED]` (0.17).
-- **What this establishes:** at 300 steps and one seed, the LLM-JEPA term with the authors' read-out makes a story's closing-EOT state more predictive of its own summary's closing-EOT state, among held-out stories. **What it doesn't:** better language modeling, better probes, or anything about the full run. Those need the one-epoch runs.
+- **The retrieval gain is not confined to exact training stories.** On held-out val pairs, whose story and summary occur nowhere in fit, the controlled no-`[PRED]` read-out gives 0.31 (λ = 1) and 0.24 (λ = 0.1), against 0.17 for E0-paired.
+  - For λ = 1 and E0-paired, the fit-pair and held-out numbers are close: 0.296 against 0.309, and 0.149 against 0.165.
+  - For λ = 0.1, held out is *higher* than fit: 0.235 against 0.186. That's about 2.8 combined binomial SEs, so it's more than sampling noise from the pair draw and isn't explained here. It may reflect differences between the val and fit pair distributions.
+  - None of this rules out some memorization alongside generalization; it shows the gain isn't only that.
+- **The first read-out's pattern also holds out:** it's below baseline on the controlled read-out (0.12) and above it only through its own trained `[PRED]` (0.19).
+- **What this establishes:** at 300 steps and one seed, the LLM-JEPA term with the authors' read-out makes a story's closing-EOT state more predictive of its own summary's closing-EOT state, also for stories and summaries not in fit. **What it doesn't:** better language modeling, better probes, or anything about full training.
+- **Tests:** the new split preparation and held-out filter have no unit test. A reviewer independently checked that every tune and val pair's story matches its original token sequence and that its `unseen` flag matches the story's.
