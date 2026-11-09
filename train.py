@@ -82,6 +82,8 @@ def main():
     ap.add_argument("--eval-every", type=int, default=500)
     ap.add_argument("--eval-tokens", type=int, default=1_000_000, help="tune prefix for monitoring")
     ap.add_argument("--ckpt-minutes", type=float, default=10.0)
+    ap.add_argument("--save-at", type=int, nargs="*", default=[],
+                    help="also keep model snapshots <name>@<step>.pt at these steps, with a tune-prefix eval")
     ap.add_argument("--fit-tokens", type=int, default=0, help="truncate fit stream (0 = all)")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--no-final-eval", action="store_true")
@@ -158,6 +160,10 @@ def main():
                     "step": step, "train_s": train_s, "wall_s": wall_prev + time.perf_counter() - loop_t0,
                     "hist": hist, "args": vars(args)} | ({"aux": dyn.state_dict()} if dyn is not None else {}), ckpt_path)
 
+    def save_snapshot():  # weights only, loadable by probes.py and llmjepa_diag.py
+        torch.save({"model": model.state_dict(), "cfg": vars(cfg), "step": step, "args": vars(args)}
+                   | ({"aux": dyn.state_dict()} if dyn is not None else {}), run_dir / f"{args.name}@{step}.pt")
+
     out = {"env": env_info(dev) | {"tf32_matmul": True}, "args": vars(args), "cfg": vars(cfg),
            "n_params": model.n_params(False), "n_params_non_embedding": model.n_params(True),
            "fit_tokens_used": int(len(fit)), "total_steps": total, "tokens_per_step": B * T,
@@ -211,13 +217,15 @@ def main():
             aux_s = "".join(f"{n} {v:.4f} " for n, v in zip(AUX_TERMS[args.aux], run_aux)) if run_aux else ""
             print(f"step {step}/{total} ce {run_loss:.4f} {aux_s}gnorm {gnorm:.3f} "
                   f"lr {opt.param_groups[0]['lr']:.2e} tok/s {B * T * step / train_s:,.0f}", flush=True)
-        if step % args.eval_every == 0 or step == end:
+        if step % args.eval_every == 0 or step == end or step in args.save_at:
             te0 = time.perf_counter()
             tce = stream_ce(model, tune, dev, n_targets=args.eval_tokens)
             hist.append({"step": step, "tokens": step * B * T, "train_ema": run_loss, "tune_prefix_ce": tce,
                          "train_s": train_s, "eval_s": time.perf_counter() - te0}
                         | ({f"{n}_ema": v for n, v in zip(AUX_TERMS[args.aux], run_aux)} if run_aux else {}))
             print(hist[-1], flush=True)
+        if step in args.save_at:
+            save_snapshot()
         if time.perf_counter() - last_ckpt > 60 * args.ckpt_minutes or step == end:
             save_ckpt()
             last_ckpt = time.perf_counter()

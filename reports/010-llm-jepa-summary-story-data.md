@@ -261,3 +261,27 @@ Centered retrieval, top-1 / top-10 among 1,024:
 2. **An anti-collapse variant** (VICReg / SIGReg variance terms), labeled as a departure from the published construction. The diagnostics are consistent with concentration as the limiting factor, though that isn't shown.
 3. **A stop-gradient on the target** (`--jepa-sg`), which already exists, as a cheaper check on whether gradient into the summary view drives the concentration.
 4. **λ = 0.1**, which was less concentrated in the pilot (off-mean share 0.007 against 0.001).
+
+## Plan (2026-11-08): alignment trajectory, stop-gradient first
+
+From a review: run a small, monitored comparison rather than another full epoch without checkpoints. Find out *when* the alignment disappears, not just when the loss gets small. Make decisions on tune pairs and leave val for reporting.
+
+**Context from the literature** (from the reviewer; I haven't checked it independently):
+- The LLM-JEPA paper reports downstream gains, including when training from scratch. But its models, data and evaluation differ from ours (for example, a roughly 1B model on NL-to-regex, and paraphrase pretraining followed by classification). Its downstream gains aren't the same measure as our direct cosine retrieval, so this result neither reproduces nor contradicts them.
+- LeJEPA (Balestriero and LeCun) adds SIGReg to constrain the embedding distribution, rather than relying on alignment alone. So concentration under alignment alone isn't surprising in principle. That doesn't show SIGReg would fix it here.
+- This doesn't test the idea that transformer blocks accumulate labels. It shows that this objective can make the chosen read-outs agree without keeping their distinctions.
+
+**Runs** (`runs/011/run_traj_s0.sh`; seed 0; snapshots `<name>@<step>.pt` at steps 300, 800, 2,000 and 5,000, through `--save-at` in `train.py`, each with a tune-prefix CE):
+1. **LLM-JEPA λ = 1 with stop-gradient on the summary view** (`--jepa-sg`), over a full epoch. Then probes.
+   - This isn't a full anti-collapse mechanism: the encoder is shared, so the target still moves through CE and the story branch.
+2. **λ = 1 and E0-paired, rerun to step 5,000** for their early snapshots. They use `--max-steps`, which keeps the full-run LR schedule, so the snapshots are comparable.
+   - The end points are the existing full runs. Training isn't run deterministically, so the reruns won't be bit-identical to them.
+3. **`llmjepa_diag.py --split tune`** on all snapshots and the three final checkpoints. It reports centered retrieval, concentration, and the `[PRED]` and no-`[PRED]` read-outs, on held-out tune pairs.
+
+About 50 + 14 + 7 min of training, plus diagnostics and probes.
+
+**After that, chosen by the results:**
+- λ = 0.1 the same way.
+- If both simple variants lose alignment, an explicit anti-collapse term (a labeled new variant). Success there means better held-out discrimination or useful behavior, not just healthier variance statistics.
+- Seeds 1 and 2 for E0-paired and whichever JEPA conditions we draw conclusions from. If stop-gradient looks promising, both JEPA conditions should get them, to tell a reproducible gain from seed luck. If the −0.009 CE difference becomes the question, more seeds of the existing arms come first.
+- The bf16 question waits until a direct precision comparison supports it.
