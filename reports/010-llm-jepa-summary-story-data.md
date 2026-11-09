@@ -285,3 +285,63 @@ About 50 + 14 + 7 min of training, plus diagnostics and probes.
 - If both simple variants lose alignment, an explicit anti-collapse term (a labeled new variant). Success there means better held-out discrimination or useful behavior, not just healthier variance statistics.
 - Seeds 1 and 2 for E0-paired and whichever JEPA conditions we draw conclusions from. If stop-gradient looks promising, both JEPA conditions should get them, to tell a reproducible gain from seed luck. If the −0.009 CE difference becomes the question, more seeds of the existing arms come first.
 - The bf16 question waits until a direct precision comparison supports it.
+
+## Trajectory results, seed 0 (2026-11-08): stop-gradient keeps much of the alignment through a full epoch
+
+*Corrected after review:*
+- *the comparisons between checkpoints and the JEPA-term range are fixed;*
+- *claims about unsampled intervals are removed;*
+- *concentration and retrieval are now treated as separate measures.*
+
+**Ran:** `runs/011/run_traj_s0.sh` as planned.
+- Tune diagnostics: `reports/010-data/diag_traj_tune_s0.json`, on 1,024 held-out tune pairs, from 12,988 eligible.
+- Stop-gradient run: `llmjepa_sg_l1_s0.json`. Its probes: `probes_v2_sg_s0.json`. Both are kept in `reports/010-data/`.
+
+Centered retrieval top-1 / top-10 on held-out tune pairs (chance top-1 0.001). "Off-mean" is the share of the average squared norm off the batch mean, at the story's `[PRED]` read-out:
+
+| step | E0-paired: eot (no [PRED]) / last | λ = 1: pred / eot / last | λ = 1 off-mean | **λ = 1 + stop-grad: pred / eot** / last | stop-grad off-mean |
+|---|---|---|---|---|---|
+| 300 | 0.167 / 0.117 | 0.272 / 0.268 / 0.085 | 0.0012 | 0.179 / 0.173 / 0.032 | 0.0008 |
+| 800 | 0.146 / 0.146 | **0.349** / 0.317 / 0.104 | 0.0003 | 0.188 / 0.191 / 0.020 | 0.0007 |
+| 2,000 | 0.140 / 0.180 | 0.288 / 0.014 / 0.071 | 0.0001 | **0.509 / 0.510** / 0.060 | 0.0004 |
+| 5,000 | 0.126 / 0.224 | 0.071 / 0.005 / 0.020 | 0.00005 | 0.041 / 0.050 / 0.003 | 0.0001 |
+| 17,217 (end) | 0.076 / 0.182 | 0.068 / 0.003 / 0.009 | 0.00002 | **0.452 / 0.341** / 0.025 | 0.014 |
+
+- Steps 300–5,000 for λ = 1 and E0-paired are from the reruns. Their end points are the original full runs, which aren't bit-identical to the reruns.
+- E0-paired's random-`[PRED]` read-out tracks its eot one, within 0.01 at the end.
+
+**Reading** (one seed; four snapshots plus the end):
+- **λ = 1 without stop-gradient:**
+  - Its best sampled alignment is at step 800 (0.35 pred, 0.32 eot). With four snapshots, that isn't an established peak.
+  - The no-`[PRED]` read-out goes first: 0.014 by step 2,000, while the trained `[PRED]` read-out still holds 0.29.
+  - The `[PRED]` read-out is 0.07 at step 5,000 and at the end. The interval in between wasn't sampled.
+  - Concentration deepens throughout, from an off-mean share of 0.0012 to 0.00002.
+- **With stop-gradient, the final model aligns best of the three final models:** 0.45 with `[PRED]` and 0.34 without, against 0.08 for E0-paired and 0.07 / 0.003 for λ = 1.
+  - It isn't the best checkpoint: its own step-2,000 snapshot reached 0.51 / 0.51.
+  - Its final concentration is much less: an off-mean share of 0.014 against 0.00002.
+  - Its logged JEPA term doesn't go to zero. The EMAs at evaluation points range from about 0.0002 to 0.003 (0.0008 at the end), against 0.00002 for λ = 1.
+- **But the stop-gradient trajectory isn't monotone.** It reached 0.51 at step 2,000, fell to 0.04–0.05 at step 5,000, and recovered by the end. What happened between 5,000 and 17,217 wasn't sampled. So the end-point value may depend on when training stops, and a single seed can't say whether this is reproducible.
+- **E0-paired's closing-EOT alignment falls steadily** (0.17 → 0.08), while its last-token read-out rises (0.12 → 0.18–0.22). That's without any JEPA term.
+- **The story's last token aligns poorly in both JEPA arms.** Under stop-gradient it's 0.003–0.06 across snapshots; at the end that's 0.025, against 0.009 for λ = 1 and 0.18 for E0-paired. The alignment sits at the read-out position.
+- **Concentration alone doesn't explain retrieval quality.** Stop-gradient's best sampled retrieval (step 2,000) came with an off-mean share of only 0.0004. Its final model has 0.014, 35× more, yet retrieves less well. A tiny residual can carry strong alignment, so the size of the off-mean part and its usefulness need to be tracked separately.
+
+**CE and probes:**
+
+| | tune | val | val unseen | L4 fut_8 (nats) | L4 to_end − position (R²) | L6 fut_8 | train_s |
+|---|---|---|---|---|---|---|---|
+| E0-paired | 1.3618 | 1.4008 | 1.4209 | 0.244 | 0.270 | 0.285 | 1,421 |
+| λ = 1 | 1.3530 | 1.3917 | 1.4120 | 0.250 | 0.275 | 0.284 | 2,890 |
+| λ = 1 + stop-grad | 1.3605 | 1.3998 | 1.4201 | 0.255 | 0.267 | 0.288 | 2,749 |
+
+- **Stop-gradient's CE is nearly unchanged from E0-paired's,** slightly lower on all four splits (by 0.0009–0.0013). The −0.009 that λ = 1 showed doesn't appear with stop-gradient.
+- **Probe differences are small** (+0.011 fut_8 and −0.003 to_end at L4 against E0-paired). Their reliability is unresolved with one seed.
+- **Tune-prefix CE during training is close for all three** (for example, 1.6365 E0-paired, 1.6352 λ = 1 and 1.6422 stop-grad at step 5,000).
+
+**What this establishes:** for seed 0, the λ = 1 term without stop-gradient has its best sampled held-out alignment early (step 800) and loses it, the no-`[PRED]` read-out first. With stop-gradient, the final model has much better tune-set alignment than E0-paired or λ = 1, at essentially unchanged CE, but its intermediate alignment was unstable. **What it doesn't:** whether that holds across seeds, why the stop-gradient run dipped at step 5,000, better downstream representations, or a reliable cure for concentration.
+
+**Next (options):**
+1. **Seeds 1 and 2 of the stop-gradient run, with denser snapshots** (every 1,000 steps, plus 300 and 800; the final step is always kept), with the same schedule and the same tune sample. That shows whether the end-point alignment and the dip repeat.
+   - Matching E0-paired seeds are needed for comparative claims.
+   - Matching λ = 1 seeds are needed to claim stop-gradient reliably changes the outcome. That also bears on the CE question.
+   - Costs per seed: about 46 min (stop-gradient), 48 min (λ = 1) and 24 min (E0-paired).
+3. λ = 0.1 with stop-gradient.
