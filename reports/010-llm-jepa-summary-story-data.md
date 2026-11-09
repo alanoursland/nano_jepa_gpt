@@ -182,3 +182,82 @@ Centered retrieval, top-1 / top-10 among 1,024:
 - **The first read-out's pattern also holds out:** it's below baseline on the controlled read-out (0.12) and above it only through its own trained `[PRED]` (0.19).
 - **What this establishes:** at 300 steps and one seed, the LLM-JEPA term with the authors' read-out makes a story's closing-EOT state more predictive of its own summary's closing-EOT state, also for stories and summaries not in fit. **What it doesn't:** better language modeling, better probes, or anything about full training.
 - **Tests:** the new split preparation and held-out filter have no unit test. A reviewer independently checked that every tune and val pair's story matches its original token sequence and that its `unseen` flag matches the story's.
+
+## Full one-epoch runs, seed 0 (2026-11-08): near-total concentration at the JEPA read-outs, and held-out alignment falls below baseline
+
+*Corrected after review:*
+- *the concentration is now limited to the positions measured;*
+- *the probe wording is weakened, and the units are fixed;*
+- *the bf16 hypothesis is withdrawn;*
+- *the CE and probe JSONs are kept in `reports/010-data/`.*
+
+**Runs** (`runs/011/run_full_s0.sh`; one epoch of the paired stream, 17,217 steps, seed 0):
+- **E0-paired:** `python train.py --name e0paired_s0 --data paired --seed 0 --run-dir 011`.
+- **LLM-JEPA λ = 1, authors' read-out:** `--aux llmjepa --lam 1`, otherwise the same. The CE batches are the same as E0-paired's.
+- Then the report 008 probes (`runs/008/probes_v2_paired_s0.json`), and `llmjepa_diag.py` on fit pairs (`diag_full_fit_s0`) and held-out val pairs (`diag_full_val_s0`).
+- **Kept in `reports/010-data/`:** the run summaries with CE (`e0paired_s0.json`, `llmjepa_l1_s0.json`), the probe results (`probes_v2_paired_s0.json`) and both diagnostic files.
+
+**Cost:** `train_s` is 2,890 s against 1,421 s, so 2.03×. The `[PRED]` embeddings add 768 parameters.
+
+**The JEPA term goes to zero early.** The logged term is 0.16 at step 50, 0.0002 by step 800 and below 0.00005 from step 5,300 on; its final EMA is 1.7 × 10⁻⁵.
+
+**CE** (nats/token, story-only eval; both arms carry the val EOT handicap described under Implementation):
+
+| | tune | tune unseen | val | val unseen |
+|---|---|---|---|---|
+| E0-paired | 1.3618 | 1.3755 | 1.4008 | 1.4209 |
+| LLM-JEPA λ = 1 | 1.3530 | 1.3667 | 1.3917 | 1.4120 |
+| difference | −0.009 | −0.009 | −0.009 | −0.009 |
+
+- LLM-JEPA is 0.009 *lower* on every split. That's one seed per arm. E0's three seeds spread by 0.002 on val unseen, so this is larger than that spread, but the paired arms' own seed variation isn't measured.
+- How the term helps CE while being near zero isn't known. It isn't tested whether the effect comes from the early steps, where the term is large.
+
+**Probes** (layer 4 primary):
+- `fut_8` is the held-out gain in nats over the label prior.
+- `to_end` is R² minus the position-only R² of 0.4227.
+
+| | L4 fut_8 | L4 to_end − position | L6 fut_8 | L6 to_end − position |
+|---|---|---|---|---|
+| E0, 3 seeds (stories data) | 0.250 ± 0.007 | 0.266 ± 0.008 | | |
+| E0-paired, seed 0 | 0.244 | 0.270 | 0.285 | 0.202 |
+| LLM-JEPA λ = 1, seed 0 | 0.250 | 0.275 | 0.284 | 0.195 |
+
+- **The observed differences are small:** +0.006 and +0.005 at layer 4, smaller than E0's seed-to-seed SD (about 0.012 and 0.014).
+- **Their reliability is unresolved with one seed per arm.** This doesn't show that there is no effect, and the report 008 criterion can't be applied.
+- For scale: NextLat λ = 0.1 was +0.026 and +0.021 over E0 at layer 4 (3 seeds).
+
+**Alignment diagnostics** (1,024 pairs; centered retrieval top-1 / top-10; chance top-1 0.001):
+
+| checkpoint (full, seed 0) | off-mean share, story pred / summary (end) | raw cos matched / shuffled (pred) | fit: pred | fit: eot (no [PRED]) | **val held out: eot (no [PRED])** | val held out: pred | val held out: last |
+|---|---|---|---|---|---|---|---|
+| E0-paired, read as "end" | 0.053 / 0.031 | 0.967 / 0.943 | 0.060 / 0.20 (random [PRED]) | 0.055 / 0.21 | **0.097 / 0.22** | 0.094 / 0.22 (random [PRED]) | 0.190 / 0.49 |
+| LLM-JEPA λ = 1 | 0.000014 / 0.000016 | 0.99999 / 0.99998 | 0.070 / 0.24 | 0.006 / 0.05 | **0.003 / 0.04** | 0.072 / 0.24 | 0.005 / 0.05 |
+
+- Off-mean share and raw cosine are from the val pairs; the fit pairs give the same picture.
+- **The story's other read-outs keep their spread.** Off-mean share for no-`[PRED]` EOT and last token, val:
+  - LLM-JEPA: 0.039 and 0.40;
+  - E0-paired: 0.056 and 0.39.
+
+**Reading.**
+- **At the two positions the term trains, the concentration seen in the pilots is near-total after a full epoch.** These are the story's `[PRED]` read-out and the summary's closing EOT.
+  - There, the batch mean holds all but 0.0014% of the average squared norm.
+  - Raw cosine is 0.99999 for matched and shuffled pairs alike. That's what drives the term to near zero.
+- **It doesn't extend to the story's other states.** The no-`[PRED]` closing EOT keeps 3.9% off-mean, against 5.6% for E0-paired, and the last token 40%, against 39%. Those states align poorly with the summary (below), but they haven't collapsed.
+- **Most of the remaining pair information is at the trained read-out.**
+  - Centered, the `[PRED]` read-out ranks its own summary first for 0.072 of held-out pairs (70× chance), with a centered effective rank of 42. That's below E0-paired's 0.094 with random `[PRED]`.
+  - The other read-outs keep much less, but not none: top-10 of 0.040–0.045 against 0.01 chance.
+- **The pilot's gain on the controlled read-out did not survive training.** On held-out val with no `[PRED]`, LLM-JEPA scores 0.003 against 0.097 for E0-paired, and 0.005 against 0.19 at the story's last token. At 300 steps it was 0.31 against 0.17. So the closing-EOT state without `[PRED]`, and the story's own last state, are now *less* predictive of the summary than in the baseline.
+- **The baseline's alignment also dropped with training,** from 0.17 (pilot) to 0.10 at the closing EOT, while its last-token read-out rose from 0.11–0.14 to 0.19. So E0-paired's closing-EOT state becomes less summary-specific with more training, without any JEPA term.
+- **Why the concentration sets in isn't established.** An earlier version suggested bf16 rounding. A reviewer checked the training autocast and found the final hidden states and the cosine are float32, with only attention and MLP outputs in bf16. Comparing a whole-vector residual with bf16's per-component precision doesn't support that hypothesis. Whether mixed precision matters would need a direct comparison.
+- **What this establishes,** for one seed and one epoch:
+  - The published construction, with both views getting gradient and no anti-collapse term, reaches near-total concentration at its trained read-outs here.
+  - Direct retrieval against the summary is substantially worse than E0-paired's after full training.
+  - Probe differences are small, and their reliability is unresolved.
+  - CE is 0.009 lower, which needs more seeds before it's read as an effect.
+- **What it doesn't:** why the concentration happens, or that useful information has disappeared throughout the model.
+
+**Options** (to choose among; none started):
+1. **More seeds** (1 and 2) of both paired arms, about 75 min per seed pair, to see whether the CE difference holds.
+2. **An anti-collapse variant** (VICReg / SIGReg variance terms), labeled as a departure from the published construction. The diagnostics are consistent with concentration as the limiting factor, though that isn't shown.
+3. **A stop-gradient on the target** (`--jepa-sg`), which already exists, as a cheaper check on whether gradient into the summary view drives the concentration.
+4. **λ = 0.1**, which was less concentrated in the pilot (off-mean share 0.007 against 0.001).
