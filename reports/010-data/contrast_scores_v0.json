@@ -1,0 +1,1498 @@
+{
+ "settings": {
+  "set_sha256": "fd57a1e9502588b461394ceab2a4a8646d6e15818c02cbbd31af29b0671f49fc",
+  "checkpoints": [
+   "e0paired_s0_traj@2000",
+   "llmjepa_l1_s0_traj@2000",
+   "llmjepa_sg_l1_s0@2000",
+   "vol_w0.01_s0@2000"
+  ],
+  "n_exact_groups": 13,
+  "calibration": "tune, 1024 held-out pairs, seed 5"
+ },
+ "tfidf": {
+  "raw": {
+   "all": {
+    "n": 30,
+    "accuracy": 0.5,
+    "ties": 26,
+    "mean_margin": 0.00016818757026249205,
+    "n_groups": 15,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 15
+   },
+   "exact": {
+    "n": 26,
+    "accuracy": 0.5,
+    "ties": 26,
+    "mean_margin": 0.0,
+    "n_groups": 13,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 13
+   },
+   "near": {
+    "n": 4,
+    "accuracy": 0.5,
+    "ties": 0,
+    "mean_margin": 0.0012614067769686904,
+    "n_groups": 2,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 2
+   },
+   "who did what to whom": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 10,
+    "mean_margin": 0.0,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "event order": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 10,
+    "mean_margin": 0.0,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "success versus failure": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 6,
+    "mean_margin": 0.0005045627107874761,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "errors": {
+    "R1a": 0.0,
+    "R1b": 0.0,
+    "R2a": 0.0,
+    "R2b": 0.0,
+    "R3a": 0.0,
+    "R3b": 0.0,
+    "R4a": 0.0,
+    "R4b": 0.0,
+    "R5a": 0.0,
+    "R5b": 0.0,
+    "O1a": 0.0,
+    "O1b": 0.0,
+    "O2a": 0.0,
+    "O2b": 0.0,
+    "O3a": 0.0,
+    "O3b": 0.0,
+    "O4a": 0.0,
+    "O4b": 0.0,
+    "O5a": 0.0,
+    "O5b": 0.0,
+    "S1a": 0.0,
+    "S1b": 0.0,
+    "S2a": 0.0,
+    "S2b": 0.0,
+    "S3b": -0.023066833579416024,
+    "S4b": -0.00466639812457334,
+    "S5a": 0.0,
+    "S5b": 0.0
+   }
+  },
+  "centered": {
+   "all": {
+    "n": 30,
+    "accuracy": 0.5,
+    "ties": 26,
+    "mean_margin": 0.00012889855784201746,
+    "n_groups": 15,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 15
+   },
+   "exact": {
+    "n": 26,
+    "accuracy": 0.5,
+    "ties": 26,
+    "mean_margin": 0.0,
+    "n_groups": 13,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 13
+   },
+   "near": {
+    "n": 4,
+    "accuracy": 0.5,
+    "ties": 0,
+    "mean_margin": 0.000966739183815131,
+    "n_groups": 2,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 2
+   },
+   "who did what to whom": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 10,
+    "mean_margin": 0.0,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "event order": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 10,
+    "mean_margin": 0.0,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "success versus failure": {
+    "n": 10,
+    "accuracy": 0.5,
+    "ties": 6,
+    "mean_margin": 0.00038669567352605236,
+    "n_groups": 5,
+    "both_correct": 0,
+    "both_incorrect": 0,
+    "split_or_tied": 5
+   },
+   "errors": {
+    "R1a": 0.0,
+    "R1b": 0.0,
+    "R2a": 0.0,
+    "R2b": 0.0,
+    "R3a": 0.0,
+    "R3b": 0.0,
+    "R4a": 0.0,
+    "R4b": 0.0,
+    "R5a": 0.0,
+    "R5b": 0.0,
+    "O1a": 0.0,
+    "O1b": 0.0,
+    "O2a": 0.0,
+    "O2b": 0.0,
+    "O3a": 0.0,
+    "O3b": 0.0,
+    "O4a": 0.0,
+    "O4b": 0.0,
+    "O5a": 0.0,
+    "O5b": 0.0,
+    "S1a": 0.0,
+    "S1b": 0.0,
+    "S2a": 0.0,
+    "S2b": 0.0,
+    "S3b": -0.04645614663507572,
+    "S4b": -0.014262380107831152,
+    "S5a": 0.0,
+    "S5b": 0.0
+   }
+  }
+ },
+ "e0paired_s0_traj@2000": {
+  "pred_trained": false,
+  "pred": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.43333333333333335,
+     "ties": 0,
+     "mean_margin": 0.00021572526912668014,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 2,
+     "split_or_tied": 13
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.4230769230769231,
+     "ties": 0,
+     "mean_margin": -0.0001308961793893538,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 2,
+     "split_or_tied": 11
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.002468764684480901,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.3,
+     "ties": 0,
+     "mean_margin": -0.0001895773430691028,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 2,
+     "split_or_tied": 3
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -7.2032166891555786e-06,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0008439563671382988,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1a": -0.000764155724785387,
+     "R2a": -0.0009337562553620726,
+     "R3a": -0.000341472278369892,
+     "R4a": -0.0004089475928930053,
+     "R4b": -0.001120897864967052,
+     "R5a": -0.0010939870601659463,
+     "R5b": -4.514791327459022e-06,
+     "O1b": -0.0017601136837231968,
+     "O2a": -0.00012298064480387172,
+     "O3a": -0.0025238095708610686,
+     "O4b": -0.00074188435918221,
+     "O5b": -0.0021449317446876615,
+     "S1b": -8.330610350271161e-05,
+     "S2b": -0.0024504801610791827,
+     "S3b": -0.014111104062445756,
+     "S4a": -0.002280044051599095,
+     "S5b": -0.000492888382060519
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": 0.0021151844948177965,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 3,
+     "split_or_tied": 12
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.38461538461538464,
+     "ties": 0,
+     "mean_margin": -0.0009585177480677024,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 3,
+     "split_or_tied": 10
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.02209424907357354,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.3,
+     "ties": 0,
+     "mean_margin": -0.003617090975318682,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 2,
+     "split_or_tied": 3
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0025538416985473157,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": 0.007408802761224756,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "errors": {
+     "R1b": -0.0016773936238939635,
+     "R2b": -0.002601073219739125,
+     "R3a": -0.008876879812018679,
+     "R4a": -0.0008593706606986329,
+     "R4b": -0.01597286102722295,
+     "R5a": -0.0007452843912708618,
+     "R5b": -0.02273520504359894,
+     "O1b": -0.015499018202091985,
+     "O2a": -0.002610010889794512,
+     "O3a": -0.05937257495751591,
+     "O4a": -0.003519656132979887,
+     "O5b": -0.05323755502062355,
+     "S1b": -0.005694027831746773,
+     "S2a": -0.002794459889647105,
+     "S2b": -0.011495217116788137,
+     "S3b": -0.06329913124745895,
+     "S4a": -0.037290135728889395,
+     "S5b": -0.004806497840709745
+    }
+   }
+  },
+  "eot": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.4666666666666667,
+     "ties": 0,
+     "mean_margin": 0.000134260770410329,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 14
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.46153846153846156,
+     "ties": 0,
+     "mean_margin": -0.00016513728181314017,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 12
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0020803481098628784,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": -0.00021468716925362452,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -6.449158387294984e-05,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0006819610643575613,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1a": -0.0007507282804014581,
+     "R2a": -0.0012186843398964697,
+     "R3a": -0.0003149633050200107,
+     "R4a": -0.0007693954435328276,
+     "R4b": -0.0007455079748101001,
+     "R5a": -0.0015912405693799814,
+     "O1b": -0.0024435371470659106,
+     "O2a": -8.581270249652384e-05,
+     "O3a": -0.002401051470158566,
+     "O4b": -0.00018077811752226225,
+     "O5b": -0.0019212119896536706,
+     "S1b": -0.00026581871220054953,
+     "S2b": -0.0024991947104443524,
+     "S3b": -0.015452324026732134,
+     "S4a": -0.002390636515049782,
+     "S5b": -0.0004784132793762552
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.43333333333333335,
+     "ties": 0,
+     "mean_margin": 0.000764318803425255,
+     "n_groups": 15,
+     "both_correct": 1,
+     "both_incorrect": 3,
+     "split_or_tied": 11
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.4230769230769231,
+     "ties": 0,
+     "mean_margin": -0.0018529156846960925,
+     "n_groups": 13,
+     "both_correct": 1,
+     "both_incorrect": 3,
+     "split_or_tied": 9
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.017776342976214013,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.3,
+     "ties": 0,
+     "mean_margin": -0.0041007156087957295,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 2,
+     "split_or_tied": 3
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": 0.0007460903738586433,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": 0.0056475816452128515,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "errors": {
+     "R1b": -0.001655172389552706,
+     "R2b": -0.0013663730018245168,
+     "R3a": -0.010337834544303037,
+     "R4a": -0.0033244020913354433,
+     "R4b": -0.012496121336468047,
+     "R5a": -0.010293777987270492,
+     "R5b": -0.01834941213553548,
+     "O1b": -0.03706314544308831,
+     "O2a": -0.0033430042582541786,
+     "O3a": -0.056773565756740085,
+     "O5b": -0.04892095669844332,
+     "S1b": -0.007777906020830283,
+     "S2a": -0.0018296711906271579,
+     "S2b": -0.012914618433725433,
+     "S3b": -0.08811865502999044,
+     "S4a": -0.033285416695564674,
+     "S5b": -0.005547279530158156
+    }
+   }
+  }
+ },
+ "llmjepa_l1_s0_traj@2000": {
+  "pred_trained": true,
+  "pred": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 1.2855280181467422e-07,
+     "n_groups": 15,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 13
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.337125677532906e-08,
+     "n_groups": 13,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 11
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 4.872328445704177e-07,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -3.395775179493299e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 5.976667614149278e-07,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 3
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 1.2756916197842472e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1b": -1.3669303791319365e-05,
+     "R2a": -3.534382769232458e-06,
+     "R3a": -5.625074056547774e-07,
+     "R4a": -5.174117165163139e-06,
+     "R5a": -3.074639951528013e-06,
+     "O1b": -2.838335201094111e-06,
+     "O2b": -7.140738136346414e-07,
+     "O4a": -2.0920426544446258e-06,
+     "O4b": -1.5476147640081095e-06,
+     "O5a": -9.679743347978942e-07,
+     "S1b": -3.93237197238161e-06,
+     "S2a": -5.984476019516016e-06,
+     "S3b": -4.348320099434311e-06,
+     "S4b": -1.776123581842537e-05,
+     "S5a": -4.742246487721147e-07
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5333333333333333,
+     "ties": 0,
+     "mean_margin": 0.0015891114420443016,
+     "n_groups": 15,
+     "both_correct": 2,
+     "both_incorrect": 1,
+     "split_or_tied": 12
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5384615384615384,
+     "ties": 0,
+     "mean_margin": 0.0009486250860058584,
+     "n_groups": 13,
+     "both_correct": 2,
+     "both_incorrect": 1,
+     "split_or_tied": 10
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.005752272756294183,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": -0.002048289205183196,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.004916010113055697,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 3
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.001899613418260404,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1b": -0.0008157382763027132,
+     "R2a": -0.01576612754327797,
+     "R3b": -0.007710606599090342,
+     "R5a": -0.012028080870229663,
+     "O1b": -0.03492292631890448,
+     "O3b": -0.0037521182260299435,
+     "O4a": -0.009024990121639431,
+     "O4b": -0.009186949892241614,
+     "O5a": -0.012567441019261383,
+     "S1b": -0.016165267736394207,
+     "S2a": -0.017459493321133557,
+     "S3b": -0.026917281363816825,
+     "S4b": -0.06040988091479965,
+     "S5a": -0.015235321215126052
+    }
+   }
+  },
+  "eot": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.4666666666666667,
+     "ties": 0,
+     "mean_margin": -3.3871781556227277e-07,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 14
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.46153846153846156,
+     "ties": 0,
+     "mean_margin": -3.5563523672536096e-07,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 12
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -2.2875457800219934e-07,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": -8.444562292320157e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 4.928045347907251e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -6.645017522455277e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1b": -1.0996555543929531e-07,
+     "R2a": -3.119354401592833e-05,
+     "R3b": -1.1977573952659526e-06,
+     "R4b": -5.332724154483159e-07,
+     "R5a": -3.3649391800727457e-06,
+     "R5b": -2.647864377203213e-06,
+     "O1b": -3.7611312629914906e-06,
+     "O2b": -2.8625662253922712e-06,
+     "O3b": -1.445601809091368e-05,
+     "O4a": -4.821869873494755e-06,
+     "O5b": -6.097749323252799e-06,
+     "S1b": -5.076832967687572e-06,
+     "S2a": -1.634559873764374e-05,
+     "S3b": -4.190093930045435e-06,
+     "S4b": -7.822610534113927e-06,
+     "S5b": -4.693765182972598e-06
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5333333333333333,
+     "ties": 0,
+     "mean_margin": -0.00035678070251846154,
+     "n_groups": 15,
+     "both_correct": 2,
+     "both_incorrect": 1,
+     "split_or_tied": 12
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.0004037085082831746,
+     "n_groups": 13,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 11
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.75,
+     "ties": 0,
+     "mean_margin": -5.174996504783008e-05,
+     "n_groups": 2,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 1
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": -0.0012250730908454875,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": 0.000908855201170835,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": -0.000754124217880732,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "errors": {
+     "R1b": -0.0067476065373651695,
+     "R2b": -0.017172563030295462,
+     "R3b": -0.007043092178219523,
+     "R4a": -0.010256290766759803,
+     "R5a": -0.0051554540124148784,
+     "R5b": -0.0005830415489385121,
+     "O1b": -0.04055817538712764,
+     "O3a": -0.012148788023889356,
+     "O4a": -0.0046726062945045554,
+     "O5b": -0.008891625952917058,
+     "S1a": -0.011713501998111386,
+     "S2b": -0.03593738629262737,
+     "S4b": -0.019595209271798336,
+     "S5a": -0.00440767832048683
+    }
+   }
+  }
+ },
+ "llmjepa_sg_l1_s0@2000": {
+  "pred_trained": true,
+  "pred": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 1.2301403924904383e-06,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 15
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 2.811449784261118e-07,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 13
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.39861058390856e-06,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.815057724291918e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.004994319048663e-08,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 2.838865461851636e-06,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1b": -4.6630426160376715e-06,
+     "R2b": -2.132399758703052e-05,
+     "R3b": -5.392181120500439e-06,
+     "R4b": -9.719143415298781e-06,
+     "R5b": -1.3361963439262325e-05,
+     "O1a": -2.308418944196866e-05,
+     "O2b": -1.413302462338617e-05,
+     "O3b": -8.791550630160572e-06,
+     "O4b": -2.5404257857131185e-05,
+     "O5b": -3.0989517607271644e-05,
+     "S1b": -1.7851592811424233e-05,
+     "S2b": -2.2481909621063778e-05,
+     "S3a": -0.0002098929232779989,
+     "S4a": -2.9685668009649113e-05,
+     "S5a": -8.0767318314523e-06
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5333333333333333,
+     "ties": 0,
+     "mean_margin": 0.000332250668225272,
+     "n_groups": 15,
+     "both_correct": 2,
+     "both_incorrect": 1,
+     "split_or_tied": 12
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5384615384615384,
+     "ties": 0,
+     "mean_margin": 0.0003707369893292571,
+     "n_groups": 13,
+     "both_correct": 2,
+     "both_incorrect": 1,
+     "split_or_tied": 10
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 8.208958104936881e-05,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0004668379817216184,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 3
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0005809216944885787,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": -5.1007671534381015e-05,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "errors": {
+     "R1a": -0.006160405376581135,
+     "R2a": -0.001649590226315445,
+     "R2b": -0.00615811033039404,
+     "R3b": -0.010047113795966123,
+     "R5a": -0.003667093669905197,
+     "O1a": -0.02799639764486528,
+     "O2b": -0.015167444942798425,
+     "O3b": -0.0082962666033366,
+     "O4b": -0.004931422402587926,
+     "O5b": -0.022414575612072607,
+     "S1b": -0.0014435897489615823,
+     "S2b": -0.023310300892468827,
+     "S3a": -0.011424007932313351,
+     "S4b": -0.015864457003816723
+    }
+   }
+  },
+  "eot": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5333333333333333,
+     "ties": 0,
+     "mean_margin": 2.136435413143308e-06,
+     "n_groups": 15,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 14
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.256029453224404e-07,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 13
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.75,
+     "ties": 0,
+     "mean_margin": 1.1306846453978947e-05,
+     "n_groups": 2,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 1
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 8.503752507937889e-07,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 1.117566234010159e-06,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.6,
+     "ties": 0,
+     "mean_margin": 4.441364754625976e-06,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 0,
+     "split_or_tied": 4
+    },
+    "errors": {
+     "R1b": -1.3387779121964982e-06,
+     "R2b": -2.8740880572808436e-05,
+     "R3b": -5.846714510981954e-06,
+     "R4b": -2.6790291966394264e-05,
+     "R5b": -6.2958922432132525e-06,
+     "O1a": -8.328745250840708e-05,
+     "O2b": -2.919994521621838e-05,
+     "O3b": -1.768151948533525e-05,
+     "O4b": -4.1259471969201655e-05,
+     "O5b": -5.410055287458082e-05,
+     "S1b": -2.5333887265333033e-05,
+     "S2b": -3.7973376608047005e-05,
+     "S3a": -0.00022181681748623117,
+     "S5a": -9.918023730959291e-06
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0006653650412505874,
+     "n_groups": 15,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 15
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.000642233903236008,
+     "n_groups": 13,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 13
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0008157174383453536,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0004323304570602093,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0013224533946407213,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.00024131127205083148,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R1a": -0.0027004539658169735,
+     "R2b": -0.009773525247033399,
+     "R3b": -0.008917979856800207,
+     "R4b": -0.0004298275030170662,
+     "R5a": -0.005936983253899464,
+     "O1a": -0.056738080024194004,
+     "O2b": -0.01674665084624294,
+     "O3b": -0.008892890352064642,
+     "O4b": -0.009778030355696576,
+     "O5b": -0.030581883974585056,
+     "S1b": -0.003970487628608077,
+     "S2b": -0.021141125899982738,
+     "S3a": -0.04668144222157522,
+     "S4b": -0.014399970595312006,
+     "S5a": -0.001809207229626686
+    }
+   }
+  }
+ },
+ "vol_w0.01_s0@2000": {
+  "pred_trained": true,
+  "pred": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.4666666666666667,
+     "ties": 0,
+     "mean_margin": 3.765868461469054e-05,
+     "n_groups": 15,
+     "both_correct": 2,
+     "both_incorrect": 3,
+     "split_or_tied": 10
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.46153846153846156,
+     "ties": 0,
+     "mean_margin": 4.7950539255945047e-05,
+     "n_groups": 13,
+     "both_correct": 2,
+     "both_incorrect": 3,
+     "split_or_tied": 8
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -2.923837055346379e-05,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 7.691136839276247e-05,
+     "n_groups": 5,
+     "both_correct": 2,
+     "both_incorrect": 2,
+     "split_or_tied": 1
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": 0.00027801162831891935,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.0002419469428676102,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R2a": -0.0004619758883728231,
+     "R2b": -0.00040427056410707873,
+     "R3a": -0.00029911367739554606,
+     "R3b": -0.0016165328031416681,
+     "R5a": -0.0022968749127730836,
+     "O1a": -0.0016742146719500584,
+     "O2b": -0.0001951330285341335,
+     "O3b": -0.002806110238547266,
+     "O4a": -0.0005712319894024542,
+     "O4b": -0.0007408845986409673,
+     "O5a": -0.003409711752851541,
+     "S1b": -0.007078395338568022,
+     "S2b": -0.0012290503539157394,
+     "S3a": -0.00013982674908186166,
+     "S4b": -0.00013424663351657706,
+     "S5a": -0.001432240144803143
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.001125533457136065,
+     "n_groups": 15,
+     "both_correct": 3,
+     "both_incorrect": 3,
+     "split_or_tied": 9
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0012322064243798568,
+     "n_groups": 13,
+     "both_correct": 3,
+     "both_incorrect": 3,
+     "split_or_tied": 7
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0004321591700514188,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0009282761166155229,
+     "n_groups": 5,
+     "both_correct": 2,
+     "both_incorrect": 2,
+     "split_or_tied": 1
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.005696236164724344,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 3
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.003247911909931672,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R2a": -0.011343079359268704,
+     "R2b": -0.007553156598699151,
+     "R3a": -0.010792702113296082,
+     "R3b": -0.031009730354782605,
+     "R5a": -0.038703811140249345,
+     "O1a": -0.029303223113269716,
+     "O3b": -0.04184061068208045,
+     "O4a": -0.009054456188072102,
+     "O4b": -0.012339595688138472,
+     "O5a": -0.053206128931052143,
+     "S1b": -0.10821726340115356,
+     "S2b": -0.020140632358954025,
+     "S3a": -0.007774465020198074,
+     "S4a": -0.0017153371529937678,
+     "S5a": -0.022404818984293362
+    }
+   }
+  },
+  "eot": {
+   "raw": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.4666666666666667,
+     "ties": 0,
+     "mean_margin": 4.513384368158846e-05,
+     "n_groups": 15,
+     "both_correct": 2,
+     "both_incorrect": 3,
+     "split_or_tied": 10
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.46153846153846156,
+     "ties": 0,
+     "mean_margin": 6.262570499260694e-05,
+     "n_groups": 13,
+     "both_correct": 2,
+     "both_incorrect": 3,
+     "split_or_tied": 8
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -6.856325484003167e-05,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 8.653429576831462e-05,
+     "n_groups": 5,
+     "both_correct": 2,
+     "both_incorrect": 2,
+     "split_or_tied": 1
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.4,
+     "ties": 0,
+     "mean_margin": 0.0003067962548492065,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 1,
+     "split_or_tied": 4
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.0002579290195727557,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R2a": -0.0004654194127415856,
+     "R2b": -0.0003895729932332781,
+     "R3a": -0.00021806010473346404,
+     "R3b": -0.0017091426847133384,
+     "R5a": -0.0022715128050077027,
+     "O1a": -0.0016140419029367914,
+     "O2b": -0.0002515376431206917,
+     "O3b": -0.0028114462073087765,
+     "O4a": -0.0005508076709218601,
+     "O4b": -0.0006608044849917283,
+     "O5a": -0.003324234581249197,
+     "S1b": -0.00714602164579814,
+     "S2b": -0.0012122939002343625,
+     "S3a": -0.0003467899151458065,
+     "S4b": -0.00015254371347994677,
+     "S5a": -0.0013864670779510924
+    }
+   },
+   "centered": {
+    "all": {
+     "n": 30,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0012125678026284003,
+     "n_groups": 15,
+     "both_correct": 3,
+     "both_incorrect": 3,
+     "split_or_tied": 9
+    },
+    "exact": {
+     "n": 26,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.00145507726412271,
+     "n_groups": 13,
+     "both_correct": 3,
+     "both_incorrect": 3,
+     "split_or_tied": 7
+    },
+    "near": {
+     "n": 4,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.00036374369708461196,
+     "n_groups": 2,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 2
+    },
+    "who did what to whom": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.0009630894776163412,
+     "n_groups": 5,
+     "both_correct": 2,
+     "both_incorrect": 2,
+     "split_or_tied": 1
+    },
+    "event order": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": 0.006294384951891352,
+     "n_groups": 5,
+     "both_correct": 1,
+     "both_incorrect": 1,
+     "split_or_tied": 3
+    },
+    "success versus failure": {
+     "n": 10,
+     "accuracy": 0.5,
+     "ties": 0,
+     "mean_margin": -0.003619771021622492,
+     "n_groups": 5,
+     "both_correct": 0,
+     "both_incorrect": 0,
+     "split_or_tied": 5
+    },
+    "errors": {
+     "R2a": -0.011455240042806514,
+     "R2b": -0.007222235806290778,
+     "R3a": -0.009107135484444084,
+     "R3b": -0.03318876879050303,
+     "R5a": -0.03835372935315706,
+     "O1a": -0.028155726439125783,
+     "O3b": -0.04228804019910104,
+     "O4a": -0.008687503826303344,
+     "O4b": -0.011047495894380366,
+     "O5a": -0.0509598726743824,
+     "S1b": -0.11009942050865962,
+     "S2b": -0.019787272247971055,
+     "S3a": -0.012172817046978812,
+     "S4a": -0.0013768528903411736,
+     "S5a": -0.02137565054862406
+    }
+   }
+  }
+ }
+}

@@ -501,3 +501,93 @@ At step 2,000:
 3. **Each penalty alone,** to separate the variance and decorrelation effects.
 
 We have initial evidence that volume control fixes the measured geometric degeneration. Its durability, and what information it preserves, are still open.
+
+## Contrast set: draft and scoring plan (2026-11-09)
+
+**Purpose.** A cheap, exploratory check of which outcome we're in: VC mainly preserves lexical matching (still a useful anti-collapse result, but a narrower claim), or VC also improves sensitivity to relations (a stronger reason to invest in full runs, ablations and a larger independently built evaluation). It's a development set, not confirmatory evidence.
+
+**The set** (`reports/010-data/contrast_v0.json`, review copy `contrast_v0_review.md`): 15 groups of two hand-written stories, 30 in all, with 5 groups each for who did what to whom, event order, and success versus failure.
+- Each group has two summaries and reverses which is correct between its stories, so always preferring one candidate gets exactly half.
+- The two summaries have identical BPE token inventories in 13 groups. S3 differs by reached / did not reach (changed in review from managed / failed, since Max did climb partway), and S4 by one "not". On the 13, TF-IDF ties by construction.
+- In 8 groups the story's first-mentioned name or event is not first in the correct summary, so copying surface order picks the wrong one.
+- Each group records the intended distinction, why the wrong summary is wrong, and any ambiguity flags.
+- **Limit:** the stories are 35–59 tokens, while real tune stories are about 200 (5th percentile 130), and the summaries are shorter too. Embeddings of these texts may sit in an unusual region for the model.
+
+**Scoring plan, after manual review.** Candidates are compared by the cosine of story and summary embeddings, using the training views (EOT + story + `[PRED]` × 2 + EOT; EOT + "\nSummary: ..." + EOT), with the `[PRED]` and no-`[PRED]` read-outs reported separately.
+- **Checkpoints:** seed 0, step 2,000: `e0paired_s0_traj`, `llmjepa_l1_s0_traj`, `llmjepa_sg_l1_s0`, `vol_w0.01_s0`. E0-paired's `[PRED]` read-out is untrained, as elsewhere in this report.
+- **No per-question centering.** Centering within a two-candidate question changes the scoring geometry with the candidate set. Raw cosine is reported, and centered cosine uses each model's means (per view and read-out) estimated once from the fixed 1,024 held-out tune pairs.
+- **Reported:** accuracy, the margin (correct minus incorrect cosine), and each individual error. TF-IDF is scored the same way.
+
+**Rules fixed after review, before any score was seen** (coded in `llmjepa_contrast.py --score`):
+- The reviewed file is `contrast_v0.json`, SHA-256 `fd57a1e9…1f49fc`, which the scorer checks. Candidate order is a then b. Calibration, checkpoints and read-outs are as above; TF-IDF's IDF and means also come from the calibration pairs.
+- The 26 stories in exact-inventory groups are reported apart from the 4 in near-match groups (S3, S4), and each category is reported separately.
+- A tie gets half credit and is counted, unlike the pessimistic convention in the retrieval ranks, which would give TF-IDF's indistinguishable candidates 0% rather than chance-level credit.
+- For each reversal group we report whether both stories are correct. A fixed candidate preference gets 50% of items but can't get both. The 30 stories are paired observations, not 30 independent examples.
+- **Limits:** these are identical token inventories, not identical token sequences. Opposing first-mention order defeats that particular shortcut, not all word-order or local-phrase shortcuts. The stories stay short for this first pass; failure here would mean the evaluated read-out failed this short-story test, not that the model lacks relational information everywhere.
+
+## Contrast set: results (2026-11-09): every read-out is at chance
+
+**Ran:** `python llmjepa_contrast.py --score` on the reviewed set, under the rules above. Results are in `reports/010-data/contrast_scores_v0.json`, including every margin. Accuracy gives ties half credit. A group is "both right" only if both its stories have a positive margin, and there are 15 groups. "Who / order / outcome" are the three categories.
+
+**Raw cosine:**
+
+| | all 30 | exact 26 | near 4 | groups: both right / both wrong / split or tied | mean margin, exact | who / order / outcome |
+|---|---|---|---|---|---|---|
+| TF-IDF | 0.500 | 0.500 (26 ties) | 0.500 | 0 / 0 / 15 | +0.00000 | 0.50 / 0.50 / 0.50 |
+| E0-paired, `[PRED]` (untrained) | 0.433 | 0.423 | 0.500 | 0 / 2 / 13 | -0.00013 | 0.30 / 0.50 / 0.50 |
+| E0-paired, no `[PRED]` | 0.467 | 0.462 | 0.500 | 0 / 1 / 14 | -0.00017 | 0.40 / 0.50 / 0.50 |
+| λ = 1, `[PRED]` | 0.500 | 0.500 | 0.500 | 1 / 1 / 13 | +0.00000 | 0.50 / 0.50 / 0.50 |
+| λ = 1, no `[PRED]` | 0.467 | 0.462 | 0.500 | 0 / 1 / 14 | -0.00000 | 0.40 / 0.50 / 0.50 |
+| stop-gradient, `[PRED]` | 0.500 | 0.500 | 0.500 | 0 / 0 / 15 | +0.00000 | 0.50 / 0.50 / 0.50 |
+| stop-gradient, no `[PRED]` | 0.533 | 0.500 | 0.750 | 1 / 0 / 14 | +0.00000 | 0.50 / 0.50 / 0.60 |
+| **VC, w = 0.01**, `[PRED]` | 0.467 | 0.462 | 0.500 | 2 / 3 / 10 | +0.00005 | 0.50 / 0.40 / 0.50 |
+| **VC, w = 0.01**, no `[PRED]` | 0.467 | 0.462 | 0.500 | 2 / 3 / 10 | +0.00006 | 0.50 / 0.40 / 0.50 |
+
+**Centered cosine, with means from the 1,024 calibration pairs:**
+
+| | all 30 | exact 26 | near 4 | groups: both right / both wrong / split or tied | mean margin, exact | who / order / outcome |
+|---|---|---|---|---|---|---|
+| TF-IDF | 0.500 | 0.500 (26 ties) | 0.500 | 0 / 0 / 15 | +0.00000 | 0.50 / 0.50 / 0.50 |
+| E0-paired, `[PRED]` (untrained) | 0.400 | 0.385 | 0.500 | 0 / 3 / 12 | -0.00096 | 0.30 / 0.50 / 0.40 |
+| E0-paired, no `[PRED]` | 0.433 | 0.423 | 0.500 | 1 / 3 / 11 | -0.00185 | 0.30 / 0.60 / 0.40 |
+| λ = 1, `[PRED]` | 0.533 | 0.538 | 0.500 | 2 / 1 / 12 | +0.00095 | 0.60 / 0.50 / 0.50 |
+| λ = 1, no `[PRED]` | 0.533 | 0.500 | 0.750 | 2 / 1 / 12 | -0.00040 | 0.40 / 0.60 / 0.60 |
+| stop-gradient, `[PRED]` | 0.533 | 0.538 | 0.500 | 2 / 1 / 12 | +0.00037 | 0.50 / 0.50 / 0.60 |
+| stop-gradient, no `[PRED]` | 0.500 | 0.500 | 0.500 | 0 / 0 / 15 | +0.00064 | 0.50 / 0.50 / 0.50 |
+| **VC, w = 0.01**, `[PRED]` | 0.500 | 0.500 | 0.500 | 3 / 3 / 9 | +0.00123 | 0.50 / 0.50 / 0.50 |
+| **VC, w = 0.01**, no `[PRED]` | 0.500 | 0.500 | 0.500 | 3 / 3 / 9 | +0.00146 | 0.50 / 0.50 / 0.50 |
+
+TF-IDF ties on the 26 exact-inventory stories, as it must. On the 4 near-match stories it prefers the summary without "not" both times, so it's right on S3a and S4a and wrong on S3b and S4b.
+
+**Stories scored incorrect, centered:**
+
+- E0-paired, `[PRED]` (untrained): R1b, R2b, R3a, R4a, R4b, R5a, R5b, O1b, O2a, O3a, O4a, O5b, S1b, S2a, S2b, S3b, S4a, S5b
+- E0-paired, no `[PRED]`: R1b, R2b, R3a, R4a, R4b, R5a, R5b, O1b, O2a, O3a, O5b, S1b, S2a, S2b, S3b, S4a, S5b
+- λ = 1, `[PRED]`: R1b, R2a, R3b, R5a, O1b, O3b, O4a, O4b, O5a, S1b, S2a, S3b, S4b, S5a
+- λ = 1, no `[PRED]`: R1b, R2b, R3b, R4a, R5a, R5b, O1b, O3a, O4a, O5b, S1a, S2b, S4b, S5a
+- stop-gradient, `[PRED]`: R1a, R2a, R2b, R3b, R5a, O1a, O2b, O3b, O4b, O5b, S1b, S2b, S3a, S4b
+- stop-gradient, no `[PRED]`: R1a, R2b, R3b, R4b, R5a, O1a, O2b, O3b, O4b, O5b, S1b, S2b, S3a, S4b, S5a
+- **VC, w = 0.01**, `[PRED]`: R2a, R2b, R3a, R3b, R5a, O1a, O3b, O4a, O4b, O5a, S1b, S2b, S3a, S4a, S5a
+- **VC, w = 0.01**, no `[PRED]`: R2a, R2b, R3a, R3b, R5a, O1a, O3b, O4a, O4b, O5a, S1b, S2b, S3a, S4a, S5a
+
+**Stories scored incorrect, raw:**
+
+- E0-paired, `[PRED]` (untrained): R1a, R2a, R3a, R4a, R4b, R5a, R5b, O1b, O2a, O3a, O4b, O5b, S1b, S2b, S3b, S4a, S5b
+- E0-paired, no `[PRED]`: R1a, R2a, R3a, R4a, R4b, R5a, O1b, O2a, O3a, O4b, O5b, S1b, S2b, S3b, S4a, S5b
+- λ = 1, `[PRED]`: R1b, R2a, R3a, R4a, R5a, O1b, O2b, O4a, O4b, O5a, S1b, S2a, S3b, S4b, S5a
+- λ = 1, no `[PRED]`: R1b, R2a, R3b, R4b, R5a, R5b, O1b, O2b, O3b, O4a, O5b, S1b, S2a, S3b, S4b, S5b
+- stop-gradient, `[PRED]`: R1b, R2b, R3b, R4b, R5b, O1a, O2b, O3b, O4b, O5b, S1b, S2b, S3a, S4a, S5a
+- stop-gradient, no `[PRED]`: R1b, R2b, R3b, R4b, R5b, O1a, O2b, O3b, O4b, O5b, S1b, S2b, S3a, S5a
+- **VC, w = 0.01**, `[PRED]`: R2a, R2b, R3a, R3b, R5a, O1a, O2b, O3b, O4a, O4b, O5a, S1b, S2b, S3a, S4b, S5a
+- **VC, w = 0.01**, no `[PRED]`: R2a, R2b, R3a, R3b, R5a, O1a, O2b, O3b, O4a, O4b, O5a, S1b, S2b, S3a, S4b, S5a
+
+**Reading.**
+- **No evaluated read-out shows sensitivity to these relations.** On the 26 exact-inventory stories, centered accuracy runs from 0.385 to 0.538, and raw from 0.423 to 0.500. VC is 0.500 centered on both read-outs and 0.462 raw. No arm separates from the others.
+- **VC gets as many groups wrong in both directions as right:** 3 both right, 3 both wrong, 9 split, on both read-outs and centered. That's a coin flip per story. Its preference flips between a group's two stories more often than the other arms' (6 of 15 groups centered, against 0 to 4), but the flips aren't toward the right answer. With this few groups, I wouldn't read anything further into that.
+- **Of the two outcomes this check was built to distinguish, this one fits the narrower claim:** at step 2,000, VC's discrimination isn't accompanied by measurable sensitivity to who did what, event order or outcome. It remains a useful anti-collapse result on the geometry measured earlier. It doesn't show that the model matches on words; it shows only that this test found nothing beyond that.
+- **Margins on the raw λ = 1 and stop-gradient arms are around 0.00001,** which is what concentration predicts; their raw accuracies are close to sign noise.
+
+**What this doesn't show.**
+- That the model lacks relational information. The result is about these read-outs on this short-story test. Other layers, or the model's own next-token predictions, could still carry it.
+- Anything about full-epoch models: these are seed 0, step 2,000. E0-paired is also at chance here, so there's **no positive control**, and we don't know that any model in this family can pass this test.
+- A precise estimate: treating each group as one observation, the standard error of accuracy is about 0.08 for VC, so moderate sensitivity isn't excluded. This is a development set.

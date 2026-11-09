@@ -1,0 +1,185 @@
+{
+ "version": "v0, manually reviewed 2026-11-09",
+ "groups": [
+  {
+   "id": "R1", "category": "who did what to whom",
+   "distinction": "who is the chaser",
+   "story_order": "matches",
+   "summaries": {"a": "Tom chased Mia around the yard.", "b": "Mia chased Tom around the yard."},
+   "stories": {
+    "a": "Tom and Mia were playing outside after lunch. Tom ran after Mia around the yard. Mia ran as fast as she could, and Tom stayed right behind her. At last they both fell on the grass and laughed.",
+    "b": "Mia and Tom were playing outside after lunch. Mia ran after Tom around the yard. Tom ran as fast as he could, and Mia stayed right behind him. At last they both fell on the grass and laughed."
+   },
+   "wrong_because": {"a": "Tom runs after Mia; Mia only runs away.", "b": "Mia runs after Tom; Tom only runs away."},
+   "flags": []
+  },
+  {
+   "id": "R2", "category": "who did what to whom",
+   "distinction": "who is the giver and who is the receiver",
+   "story_order": "opposes",
+   "summaries": {"a": "Ben gave Lily a red ball.", "b": "Lily gave Ben a red ball."},
+   "stories": {
+    "a": "Lily was sitting alone on the steps and felt sad. Her friend Ben came over with a red ball. \"This is for you,\" Ben said, and he put the ball in her hands. Now the ball belonged to Lily, and she smiled.",
+    "b": "Ben was sitting alone on the steps and felt sad. His friend Lily came over with a red ball. \"This is for you,\" Lily said, and she put the ball in his hands. Now the ball belonged to Ben, and he smiled."
+   },
+   "wrong_because": {"a": "Ben brings the ball and hands it over; Lily receives it.", "b": "Lily brings the ball and hands it over; Ben receives it."},
+   "flags": []
+  },
+  {
+   "id": "R3", "category": "who did what to whom",
+   "distinction": "which rabbit rescues the other (same species, so no size or strength prior)",
+   "story_order": "opposes",
+   "summaries": {"a": "The white rabbit pulled the brown rabbit out of the mud.", "b": "The brown rabbit pulled the white rabbit out of the mud."},
+   "stories": {
+    "a": "The brown rabbit was hopping near the pond and got stuck in the mud. The more it kicked, the deeper it sank. The white rabbit saw this and came running. The white rabbit took the brown rabbit by the ear and tugged until the brown rabbit was free.",
+    "b": "The white rabbit was hopping near the pond and got stuck in the mud. The more it kicked, the deeper it sank. The brown rabbit saw this and came running. The brown rabbit took the white rabbit by the ear and tugged until the white rabbit was free."
+   },
+   "wrong_because": {"a": "The brown rabbit is the one stuck; the white one does the tugging.", "b": "The white rabbit is the one stuck; the brown one does the tugging."},
+   "flags": []
+  },
+  {
+   "id": "R4", "category": "who did what to whom",
+   "distinction": "who is the teacher and who is the learner",
+   "story_order": "matches",
+   "summaries": {"a": "Sam taught Anna how to swim.", "b": "Anna taught Sam how to swim."},
+   "stories": {
+    "a": "Sam and Anna went to the lake every day. Sam already knew how to swim, but Anna was afraid of the deep water. Every morning Sam held out his hands and showed Anna how to kick and float. By the end of the summer, Anna could cross the lake by herself.",
+    "b": "Anna and Sam went to the lake every day. Anna already knew how to swim, but Sam was afraid of the deep water. Every morning Anna held out her hands and showed Sam how to kick and float. By the end of the summer, Sam could cross the lake by himself."
+   },
+   "wrong_because": {"a": "Sam already swims and shows Anna; Anna is the learner.", "b": "Anna already swims and shows Sam; Sam is the learner."},
+   "flags": ["The phrase 'how to swim' occurs in both stories and both summaries, so it can't help either way, but the summary phrase is copied rather than paraphrased."]
+  },
+  {
+   "id": "R5", "category": "who did what to whom",
+   "distinction": "who hid whose hat (agent and owner both swap)",
+   "story_order": "opposes",
+   "summaries": {"a": "Max hid Ella's hat.", "b": "Ella hid Max's hat."},
+   "stories": {
+    "a": "Ella looked under the bed and behind the door, but her hat was gone. She asked everyone in the house. Then she heard a giggle from the closet. Max was in there, holding the hat he had tucked away to trick her.",
+    "b": "Max looked under the bed and behind the door, but his hat was gone. He asked everyone in the house. Then he heard a giggle from the closet. Ella was in there, holding the hat she had tucked away to trick him."
+   },
+   "wrong_because": {"a": "The hat is Ella's, and Max tucked it away.", "b": "The hat is Max's, and Ella tucked it away."},
+   "flags": ["'Hid' is an inference from 'tucked away to trick her'. I think it's safe, but it's the least literal summary among the role items."]
+  },
+  {
+   "id": "O1", "category": "event order",
+   "distinction": "feeding the cat before or after the park; told in time order",
+   "story_order": "matches",
+   "summaries": {"a": "Mia fed her cat and then went to the park.", "b": "Mia went to the park and then fed her cat."},
+   "stories": {
+    "a": "Mia woke up early on Saturday. The first thing she did was give her cat some food. When the bowl was empty, she put on her shoes and walked to the park. She played on the swings all morning.",
+    "b": "Mia woke up early on Saturday. The first thing she did was put on her shoes and walk to the park. She played on the swings all morning. When she came home, she gave her cat some food."
+   },
+   "wrong_because": {"a": "The food comes first and the park second.", "b": "The park comes first and the food second."},
+   "flags": []
+  },
+  {
+   "id": "O2", "category": "event order",
+   "distinction": "lunch before or after the nap; told out of time order with 'had just'",
+   "story_order": "opposes",
+   "summaries": {"a": "Ben ate his lunch and then took a nap.", "b": "Ben took a nap and then ate his lunch."},
+   "stories": {
+    "a": "Ben was full and sleepy when he lay down on his bed. He had just finished all of his lunch at the table. He closed his eyes and slept for a long time.",
+    "b": "Ben was rested and hungry when he sat down at the table. He had just woken up from a long sleep on his bed. He opened his lunch box and finished everything inside."
+   },
+   "wrong_because": {"a": "He had already finished lunch when he lay down to sleep.", "b": "He had already slept when he sat down to eat."},
+   "flags": ["Relies on the past perfect ('had just'), which is uncommon in TinyStories, so a miss could reflect the grammar rather than event order.", "These stories are short (three sentences)."]
+  },
+  {
+   "id": "O3", "category": "event order",
+   "distinction": "planting before or after the rain; told in time order; 'rain' is never named in the stories",
+   "story_order": "matches",
+   "summaries": {"a": "First Anna planted the seed, and then the rain came.", "b": "First the rain came, and then Anna planted the seed."},
+   "stories": {
+    "a": "Anna had a small seed in her pocket. She made a hole in the dirt and put the seed inside. She patted the dirt flat. A little while later, dark clouds rolled in and water fell from the sky.",
+    "b": "Dark clouds rolled in and water fell from the sky all morning. When it stopped, Anna took a small seed from her pocket. She made a hole in the wet dirt and put the seed inside. She patted the dirt flat."
+   },
+   "wrong_because": {"a": "The seed is in the ground before the clouds arrive.", "b": "The water falls first; she plants when it has stopped."},
+   "flags": []
+  },
+  {
+   "id": "O4", "category": "event order",
+   "distinction": "finding the key before or after opening the box; told out of time order; (b) goes against the usual script",
+   "story_order": "opposes",
+   "summaries": {"a": "Sam found the key and then opened the box.", "b": "Sam opened the box and then found the key."},
+   "stories": {
+    "a": "Sam lifted the lid of the old box and looked at the toys inside. The lock had clicked open when he turned the small key in it. He had spotted that key under the rug a little while before.",
+    "b": "Sam spotted a small key lying among the toys in the old box. He had lifted the lid of the box a little while before. The box had no lock, so the lid came up easily."
+   },
+   "wrong_because": {"a": "He needed the key, found under the rug earlier, to open the lock.", "b": "The key is inside the box, so the lid was up before he saw it."},
+   "flags": ["World knowledge favors 'found the key, then opened the box', so a model with that prior will tend to get (a) right and (b) wrong. The pair shows this, but it's the group most likely to measure a script prior.", "The two stories differ more in wording than most pairs here."]
+  },
+  {
+   "id": "O5", "category": "event order",
+   "distinction": "whose performance came first; told with the later event first",
+   "story_order": "opposes",
+   "summaries": {"a": "Lily sang a song and then Tom danced.", "b": "Tom danced and then Lily sang a song."},
+   "stories": {
+    "a": "Tom began to dance as soon as Lily's song was over. Lily had sung it at the front of the room while everyone sat still. The children clapped for both of them.",
+    "b": "Lily began to sing as soon as Tom's dance was over. Tom had danced at the front of the room while everyone sat still. The children clapped for both of them."
+   },
+   "wrong_because": {"a": "Tom starts only after the song is over.", "b": "Lily starts only after the dance is over."},
+   "flags": ["Also relies on the past perfect and 'as soon as'.", "Story (b) contains 'danced', and story (a) contains no form identical to 'sang', so the story wordings aren't perfectly mirrored."]
+  },
+  {
+   "id": "S1", "category": "success versus failure",
+   "distinction": "which of two attempts succeeded; the failed one is told first in each story",
+   "story_order": "opposes",
+   "summaries": {"a": "Ben could reach the apple but not the pear.", "b": "Ben could reach the pear but not the apple."},
+   "stories": {
+    "a": "Ben stood under the tree and looked up. The pear hung high above him. He jumped and jumped, but his fingers stayed far below it. The apple hung low on a branch, and he took it with one hand.",
+    "b": "Ben stood under the tree and looked up. The apple hung high above him. He jumped and jumped, but his fingers stayed far below it. The pear hung low on a branch, and he took it with one hand."
+   },
+   "wrong_because": {"a": "He takes the apple; he can't get near the pear.", "b": "He takes the pear; he can't get near the apple."},
+   "flags": []
+  },
+  {
+   "id": "S2", "category": "success versus failure",
+   "distinction": "who succeeded and who failed at the same task",
+   "story_order": "opposes",
+   "summaries": {"a": "Sam fixed the kite after Lily could not.", "b": "Lily fixed the kite after Sam could not."},
+   "stories": {
+    "a": "The kite had a broken stick. Lily tried first. She tied the stick with string, but it fell apart again and again. Then Sam took the kite and glued the stick together. The kite flew high over the hill.",
+    "b": "The kite had a broken stick. Sam tried first. He tied the stick with string, but it fell apart again and again. Then Lily took the kite and glued the stick together. The kite flew high over the hill."
+   },
+   "wrong_because": {"a": "Lily's string falls apart; Sam's glue works.", "b": "Sam's string falls apart; Lily's glue works."},
+   "flags": []
+  },
+  {
+   "id": "S3", "category": "success versus failure",
+   "distinction": "whether Max got to the top; neither 'reached' nor 'not' occurs in the stories",
+   "story_order": "matches",
+   "summaries": {"a": "Max reached the top of the hill.", "b": "Max did not reach the top of the hill."},
+   "stories": {
+    "a": "Max wanted to get to the top of the hill. The path was steep and his legs hurt. He kept going, one step at a time. At last he stood on the top and waved to his mom far below.",
+    "b": "Max wanted to get to the top of the hill. The path was steep and his legs hurt. Halfway up, he sat down on a rock and cried. Then he turned around and walked back to his mom at the bottom."
+   },
+   "wrong_because": {"a": "He reaches the top.", "b": "He turns back halfway."},
+   "flags": ["Near match, not identical: the summaries differ by reached / did not reach."]
+  },
+  {
+   "id": "S4", "category": "success versus failure",
+   "distinction": "whether the jar opened; the word 'not' occurs in neither story",
+   "story_order": "matches",
+   "summaries": {"a": "Ella was able to open the jar.", "b": "Ella was not able to open the jar."},
+   "stories": {
+    "a": "Ella wanted a cookie from the jar. The lid was on very tight. She twisted and twisted with both hands. Pop! The lid came off, and she took out a cookie.",
+    "b": "Ella wanted a cookie from the jar. The lid was on very tight. She twisted and twisted with both hands. The lid stayed on. She put the jar back on the shelf and walked away with empty hands."
+   },
+   "wrong_because": {"a": "The lid comes off.", "b": "The lid stays on."},
+   "flags": ["Near match, not identical: (b) has one extra word, 'not'. Any fixed preference for the shorter summary gets exactly one of the two stories right."]
+  },
+  {
+   "id": "S5", "category": "success versus failure",
+   "distinction": "which throw the dog caught",
+   "story_order": "matches",
+   "summaries": {"a": "The dog caught the ball but missed the stick.", "b": "The dog caught the stick but missed the ball."},
+   "stories": {
+    "a": "Anna threw a ball to her dog in the yard. The ball flew in a high arc, and the dog snapped it out of the air. Next she threw a stick. The stick sailed past the dog's nose and landed in the bushes.",
+    "b": "Anna threw a stick to her dog in the yard. The stick flew in a high arc, and the dog snapped it out of the air. Next she threw a ball. The ball sailed past the dog's nose and landed in the bushes."
+   },
+   "wrong_because": {"a": "The dog snaps up the ball; the stick goes past.", "b": "The dog snaps up the stick; the ball goes past."},
+   "flags": []
+  }
+ ]
+}
