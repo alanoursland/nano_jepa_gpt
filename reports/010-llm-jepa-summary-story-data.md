@@ -122,7 +122,7 @@ Exact match on whitespace-normalized story text, against our fit (1,784,894 uniq
   - On the controlled no-`[PRED]` read-out, centered top-1 is 0.30 (λ = 1) and 0.19 (λ = 0.1), against 0.15.
   - The gain doesn't depend on the trained-vs-random `[PRED]` asymmetry: at λ = 1 the no-`[PRED]` read-out does as well as the trained `[PRED]` one.
 - **With the first read-out the term didn't help on the controlled read-out:** 0.10 against 0.15. Only its own trained `[PRED]` reached 0.17.
-- **The story's own last token gets worse with the term** (0.08–0.12 against 0.11–0.14). The alignment sits at the read-out position, not throughout the story's states.
+- **The story's own last token gets worse with the term** (0.08–0.12 against 0.11–0.14). Retrieval favors the read-out position over the story's last state; that doesn't establish that useful information is absent there.
 - **Residual effective rank changes in both directions.** For the first read-out, the story prediction's barely changes (31 → 32), while the summary's rises (24 → 37). With the authors' read-out, the prediction's is 20–23 against 13 for the baseline read the same way, and the summary's 25–30 against 23. It isn't uniformly lower or higher.
 - **Why the shared direction dominates is a hypothesis, not established.** 99.91% of summaries end with "." before the closing EOT, so their read-out states may share a component, and gradient into both views makes that cheap. Predicting the same next token doesn't require identical states, and this isn't tested.
 
@@ -322,7 +322,7 @@ Centered retrieval top-1 / top-10 on held-out tune pairs (chance top-1 0.001). "
   - Its logged JEPA term doesn't go to zero. The EMAs at evaluation points range from about 0.0002 to 0.003 (0.0008 at the end), against 0.00002 for λ = 1.
 - **But the stop-gradient trajectory isn't monotone.** It reached 0.51 at step 2,000, fell to 0.04–0.05 at step 5,000, and recovered by the end. What happened between 5,000 and 17,217 wasn't sampled. So the end-point value may depend on when training stops, and a single seed can't say whether this is reproducible.
 - **E0-paired's closing-EOT alignment falls steadily** (0.17 → 0.08), while its last-token read-out rises (0.12 → 0.18–0.22). That's without any JEPA term.
-- **The story's last token aligns poorly in both JEPA arms.** Under stop-gradient it's 0.003–0.06 across snapshots; at the end that's 0.025, against 0.009 for λ = 1 and 0.18 for E0-paired. The alignment sits at the read-out position.
+- **The story's last token aligns poorly in both JEPA arms.** Under stop-gradient it's 0.003–0.06 across snapshots; at the end that's 0.025, against 0.009 for λ = 1 and 0.18 for E0-paired. Retrieval favors the read-out position; that doesn't establish that useful information is absent at the last token.
 - **Concentration alone doesn't explain retrieval quality.** Stop-gradient's best sampled retrieval (step 2,000) came with an off-mean share of only 0.0004. Its final model has 0.014, 35× more, yet retrieves less well. A tiny residual can carry strong alignment, so the size of the off-mean part and its usefulness need to be tracked separately.
 
 **CE and probes:**
@@ -477,22 +477,27 @@ At step 2,000:
 | TF-IDF | 0.967 | 0.979 | 1.00 |
 | binary × IDF | 0.977 | 0.986 | 1.00 |
 
-**This changes how every retrieval number in this report should be read.** Among 1,024 random pairs, a summary can be found almost perfectly from the words it shares with its story. Retrieval here doesn't require anything beyond lexical overlap, so high retrieval doesn't show abstraction or understanding. Every model in this report, including the stop-gradient runs' best snapshots (0.86), scored at or below a bag of tokens.
+**This changes how every retrieval number in this report should be read.** Among 1,024 random pairs, a summary can be found almost perfectly from the words it shares with its story. Retrieval here doesn't require anything beyond lexical overlap, so high retrieval doesn't show abstraction or structural understanding. No model in this report, including the stop-gradient runs' best snapshots (0.86), beats the better bag-of-tokens score (0.986).
+
+**What the baseline does and doesn't change.** It doesn't invalidate the volume-control result: over this window, VC still preserves discriminability and greatly raises effective rank. What it removes is the inference from high retrieval to semantic understanding. It also doesn't show that the model is using word overlap, which is untested.
 
 **Reading.**
 - **Volume control did what it was built to do, over this short window.** At w = 0.01, the no-`[PRED]` read-out, which λ = 1 had lost by step 2,000 (0.014), is at 0.979. Off-mean share is 0.05 against 0.0001, and effective rank is 233 against 35.
 - **CE is not hurt at w = 0.01** (1.8429 against 1.8446 for E0-paired). w = 0.1 is much worse (2.0001, +0.156), and it would fail the report 008 allowance if that gap persisted.
-- **The `[PRED]` tokens add nothing here:** the two read-outs agree within 0.01 at every step, for both weights.
-- **The story's last token gets worse than baseline** (0.000 against 0.18). The alignment sits at the read-out position.
-- **The JEPA loss settles at about the penalty weight:** 0.0100 at w = 0.01, and about 0.10 at w = 0.1, from step 300 on. A simple balance explains it. If `s` is the off-mean share and `c` the centered matched cosine, then `1 − cos ≈ s(1 − c)`, and the variance penalty is about `−w log s`. Minimizing over `s` gives `s(1 − c) ≈ w`. The measured values fit at w = 0.01: 0.0146 × (1 − 0.298) = 0.0102 at step 300, and 0.052 × (1 − 0.812) = 0.0097 at step 2,000. At w = 0.1, step 2,000 gives 0.74 × (1 − 0.883) = 0.087, so the fit is looser. This is my own approximation, not a tested result. If it's right, w directly sets the size of the remaining alignment error.
+- **Removing the `[PRED]` tokens at inference barely changes retrieval:** the two read-outs differ by at most 0.011 at every step, for both weights (largest: 0.6865 against 0.6758, w = 0.01, step 300). This doesn't show the tokens are unnecessary, since they were present during training. That needs a matched run trained without them.
+- **Direct retrieval from the story's last token is worse than baseline** (0.000 against 0.18). This is specific to this metric: it doesn't establish that useful information is absent there.
+- **The JEPA loss settles at about the penalty weight:** 0.0100 at w = 0.01, and about 0.10 at w = 0.1, from step 300 on. A simplified balance accounts for the scale. Let `s` be the off-mean share and `c` the centered matched cosine, and assume both views have equal `s`, aligned means and roughly constant norms. Then the alignment loss is about `s(1 − c)`. Holding the residual geometry and `c` fixed, the variance term contributes about `−w log s`, so `L(s) ≈ λ s(1 − c) − w log s`, which is minimized at `λ s(1 − c) ≈ w`. With λ = 1, the measured values fit at w = 0.01: 0.0146 × (1 − 0.298) = 0.0102 at step 300, and 0.052 × (1 − 0.812) = 0.0097 at step 2,000. At w = 0.1, step 2,000 gives 0.74 × (1 − 0.883) = 0.087, so the fit is looser. In training, `c`, both means, CE and the decorrelation term all change too, so this explains the observed scale but isn't a general law that w sets the remaining alignment error.
 - **`L_tc` stays near its sampling floor** (6.8, where independent features would give about 6). So these batches can't tell whether true correlations are falling. The rise in effective rank on 1,024 pairs suggests the embeddings are spreading, but this doesn't separate the two penalties, since they were only run together.
 
 **What this establishes** (one seed, 2,000 steps): volume control at w = 0.01 keeps both read-outs discriminating where plain λ = 1 loses the no-`[PRED]` one, keeps the embeddings far less concentrated, and has no visible CE cost. **What it doesn't:**
 - that this lasts: stop-gradient seed 0 was at 0.51 at step 2,000 and fell to 0.05 at step 5,000;
-- that the retained distinctions are anything more than which words occurred. The result is what a learned bag-of-words at the read-out would produce, though that isn't tested;
+- what information the retained distinctions carry. They could be no more than which words occurred, or they could be more; this test can't tell;
 - anything about probes, which weren't run at 2,000 steps, or held-out CE.
 
 **Options:**
-1. **A harder alignment test before more training** (no training needed, uses saved snapshots). Retrieval where word overlap fails or is controlled: for example, candidates restricted to the summaries that TF-IDF ranks highest for that story, reporting how much a model adds, or a score on the pairs TF-IDF gets wrong. All the existing snapshots can be rescored.
+1. **A small, manually checked contrast set where vocabulary can't solve the task** (no training, uses saved snapshots). Each held-out story gets its correct summary and foils that share its words as far as possible: "Jack chased Jane" against "Jane chased Jack", or a success against a failed attempt. TF-IDF and the saved models are scored on exactly those alternatives. Each item needs a hand check that the foil really is false of the story, and about 100 items gives a standard error near 0.05 around chance.
+   - Two versions I first proposed don't work. Restricting candidates to TF-IDF's top-ranked summaries can't make a case harder when TF-IDF already ranks the correct summary first, which it does for about 98% of queries. Scoring only TF-IDF's mistakes leaves 22 cases for centered TF-IDF (14 for binary × IDF), which is useful as examples but too few for a benchmark.
 2. **A full epoch of w = 0.01,** with snapshots and probes, to see whether it's stable.
 3. **Each penalty alone,** to separate the variance and decorrelation effects.
+
+We have initial evidence that volume control fixes the measured geometric degeneration. Its durability, and what information it preserves, are still open.
