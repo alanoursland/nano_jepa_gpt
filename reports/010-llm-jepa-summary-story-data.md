@@ -591,3 +591,88 @@ TF-IDF ties on the 26 exact-inventory stories, as it must. On the 4 near-match s
 - That the model lacks relational information. The result is about these read-outs on this short-story test. Other layers, or the model's own next-token predictions, could still carry it.
 - Anything about full-epoch models: these are seed 0, step 2,000. E0-paired is also at chance here, so there's **no positive control**, and we don't know that any model in this family can pass this test.
 - A precise estimate: treating each group as one observation, the standard error of accuracy is about 0.08 for VC, so moderate sensitivity isn't excluded. This is a development set.
+
+## Planned experiment: JEPA with a distance-based auxiliary loss (2026-11-09)
+
+**Status:** proposed; no implementation or training yet. This is a new objective, not a reproduction of LLM-JEPA. Start with a small controlled pilot; collect longer runs and additional seeds only if the result warrants them. Keep this separate from the existing cosine-plus-VC experiment.
+
+**Question.** Does predicting distance-derived feature membership preserve useful shared information better than aligning raw activation directions? Under Oursland's interpretation, small distance means a strong match to a prototype. Cosine does not require an intensity interpretation, but large-magnitude coordinates dominate its dot product and it ignores overall scale. Applied directly to distance-valued features, it can emphasize shared large distances rather than shared close matches. Our GPT read-outs are signed residual vectors, however; we have not established that their individual coordinates are distances. The proposed head makes that interpretation explicit instead of assuming it.
+
+**Sources and scope.**
+- Oursland, [Interpreting Neural Networks through Mahalanobis Distance](https://arxiv.org/abs/2410.19352): the connection between affine transforms, whitening, and distance from a prototype.
+- Oursland, [Neural Networks Learn Distance Metrics](https://arxiv.org/abs/2502.02103): distance versus intensity representations and OffsetL2.
+- Oursland, [Gradient Descent as Implicit EM in Distance-Based Neural Models](https://arxiv.org/abs/2512.24780): responsibility-weighted gradients in distance/energy log-sum-exp objectives.
+- Oursland, [Deriving Decoder-Free Sparse Autoencoders from First Principles](https://arxiv.org/abs/2601.06478): variance and decorrelation as volume control.
+- Related controls: [LLM-JEPA](https://arxiv.org/abs/2509.14252), [VICReg](https://arxiv.org/abs/2105.04906), and [LeJEPA/SIGReg](https://arxiv.org/abs/2511.08544).
+
+The derivation below is a proposed adaptation. These papers do not establish that it works for this GPT, that the learned prototypes are linguistic labels, or that it prevents every form of collapse.
+
+### Distance head and two candidate objectives
+
+Let z_s = Pred(Enc(story)) and z_t = Enc(summary), using the existing closing-EOT read-outs. Apply the same prototype-distance head to both views. For prototype j:
+
+$$
+D_j(z)=(z-\mu_j)^\top\Sigma_j^{-1}(z-\mu_j)
+=\|\Sigma_j^{-1/2}(z-\mu_j)\|^2.
+$$
+
+D_j is a squared Mahalanobis distance: a smaller value means a closer match. Begin with fixed shared positive-definite covariance (identity is the simplest case), fixed temperature tau, and shared learned prototypes. Record feature scaling explicitly. A learned projection, if introduced, must also appear in the matched controls. Learned covariance and temperature are deferred because they add scale degeneracies and confounds.
+
+**Candidate A: categorical prototype responsibilities (mixture baseline).** With fixed equal priors pi_j:
+
+$$
+r_j(z)=\frac{\pi_j\exp[-D_j(z)/(2\tau)]}
+{\sum_k\pi_k\exp[-D_k(z)/(2\tau)]},\qquad
+q_j=\operatorname{sg}(r_j(z_t)),\quad p_j=r_j(z_s).
+$$
+
+Use L_align = mean_i KL(q_i || p_i). Cross-entropy -sum_j q_j log p_j has the same source gradient because q is detached; report KL separately so target entropy is not confused with alignment error. The source gradient is
+
+$$
+\frac{\partial L_i}{\partial D_j}=\frac{q_j-p_j}{2\tau},\qquad
+\nabla_{z_s}L_i=\frac1\tau\sum_j(q_j-p_j)\Sigma_j^{-1}(z_s-\mu_j).
+$$
+
+Gradient descent reduces distance to prototypes underrepresented by the source and increases distance to those overrepresented relative to the target. This explicitly learns from close-match evidence. Distances [1, 2] and [10, 20] have the same cosine direction but different responsibility confidence at a fixed temperature. Shared covariance normalization cancels in categorical responsibilities; if distinct Gaussian covariances are later learned, their determinant factors must be included for a likelihood interpretation.
+
+**Candidate B: independent compatibilities (primary proposal).** A set of simultaneous labels need not compete for one unit of probability. Define independent feature compatibilities:
+
+$$
+a_j(z)=\exp[-D_j(z)/(2\tau)],\qquad q_{ij}=\operatorname{sg}(a_j(z_{t,i})),
+$$
+$$
+L_{\mathrm{align}}=-\frac1{BK}\sum_{i,j}
+\left[q_{ij}\log a_j(z_{s,i})+(1-q_{ij})\log(1-a_j(z_{s,i}))\right].
+$$
+
+This makes a Bernoulli modeling assumption for each feature, not a categorical mixture assumption. Several prototypes may match at once, or none may match. For one feature with source compatibility a, its gradient with respect to squared distance is (q-a)/(2 tau (1-a)), away from the boundary a=1. It attracts when the target compatibility is higher and repels when it is lower. Implement stable log probabilities and explicitly test the zero-distance boundary; naive exp followed by log can produce infinities. Bernoulli KL has the same detached-target source gradient and should be logged as alignment error, since BCE includes target entropy.
+
+Candidate B is the closer fit to the sets-of-labels hypothesis; candidate A is a useful alternative, not a prerequisite for the first pilot. Compatibility is not a calibrated probability without further evidence.
+
+### Volume control and remaining degeneracies
+
+Neither objective prevents constant assignments: if every input produces the same compatibility vector, matched views agree without retaining distinctions. Proposed total loss:
+
+$$
+L=L_{\mathrm{CE}}+\lambda L_{\mathrm{align}}
++\alpha L_{\mathrm{variance}}+\beta L_{\mathrm{decorrelation}}.
+$$
+
+- Measure and regularize the distance head's **compatibility outputs**, not only the upstream hidden states. Hidden states can vary while assignments remain constant. Retain upstream diagnostics too.
+- Stop-gradient detaches only the alignment target. Its volume-control path remains differentiable. Shared encoder and head weights still update through the source and CE paths; this is not a frozen teacher.
+- For candidate B, bounded compatibilities prevent unbounded variance growth by scaling the outputs, but distances can still saturate every compatibility near zero. Test initialization, distance scaling, gradient magnitudes, prototype redundancy, and feature occupancy before a pilot.
+- Do not blindly reuse the unit-normalization in the current cosine VC implementation: it would alter the absolute independent compatibilities. Specify the VC equations and weights for this output space before running.
+- Candidate A lies on a simplex: its coordinates sum to one, so its covariance is singular and arbitrary independent-variance targets are impossible. It needs geometry-appropriate constraints. Even candidate B cannot have full-rank batch covariance when its width exceeds B-1; the present batch size is 64.
+- Linguistic labels can legitimately correlate. Decorrelation is a soft diversity bias, not a demand that meaningful relations be independent. Increased volume is not evidence of better semantics.
+
+### Pilot, controls, and decision rules
+
+1. **Verify the mathematics in code:** distances against a hand calculation; monotonic compatibility with distance; analytical gradients against autograd; stable boundary behavior; stop-gradient isolation; and collapse/saturation examples. Test data-independent initialization before training.
+2. **Choose one small primary pilot:** candidate B plus VC, seed 0, to step 2,000 with the full-epoch LR schedule and snapshots at 300, 800, and 2,000. Fix head width, covariance, temperature, normalization, initialization, loss reductions, and weights before reading evaluation results. Record any smoke-test tuning separately.
+3. **Matched comparisons:** retain existing cosine-plus-VC as context, and add a cosine control with the same head, parameters, initialization, compatibility output, and VC. Change only the alignment loss for the direct objective comparison. Keep CE batches, pair batches, model size, and schedule matched; report compute overhead. Do not attribute benefits from an added head to the new loss.
+4. **Separate later ablations:** candidate A versus B; VC off, variance only, decorrelation only, and both; target stop-gradient versus both-view alignment. Do not launch the full grid before the primary pilot is informative.
+5. **Evaluate on tune:** fixed-pair retrieval with the loss-appropriate assignment divergence, raw/centered cosine as secondary diagnostics, head and original read-outs, feature occupancy and redundancy, effective rank, tune CE, and the existing contrast development set. Use the same candidate sets and report lexical baselines. Score both predictor and no-predictor inputs. Freeze scoring and calibration before inspecting outcomes.
+6. **Interpret contrasts cautiously:** the current short-story set has no demonstrated positive model control. Passing would motivate independent confirmation; failing would not establish absence of relational information. A strong lexical-retrieval score alone is insufficient.
+7. **Advance only on useful evidence:** preserved discrimination without unacceptable CE cost is an initial screen. If promising, run a full epoch with denser snapshots and probes, then matched seed replication and a larger independent structural evaluation. Do not select a best snapshot and present it as a final-checkpoint result.
+
+**Outcomes that change the plan:** if VC improves geometry but not discrimination, volume alone is insufficient; if the matched cosine head performs equally well, the gain is not specific to the distance-derived alignment loss; if only lexical retrieval improves, bound the claim accordingly. The intended contribution is a tested connection between distance-signal learning and useful representations, not simply replacing one similarity function with another.

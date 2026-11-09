@@ -40,6 +40,8 @@ Held-out cross-entropy (nats/token on the official validation split) is still re
 
 ## Literature
 
+**Planned E1 extension:** [JEPA with a distance-based auxiliary loss](reports/010-llm-jepa-summary-story-data.md#planned-experiment-jepa-with-a-distance-based-auxiliary-loss-2026-11-09). A shared Mahalanobis prototype head converts small distances into feature compatibilities; the story predicts the summary's compatibilities, with explicit volume control. Report 010 contains the derivation, independent-label and categorical alternatives, matched cosine controls, and pilot decision rules. Proposed only; not implemented or run.
+
 External claims, including those in papers and from AI reviewers, are hypotheses until checked here. Several citations entered the project through Gemini.
 
 | Source | Used for | Verified? |
