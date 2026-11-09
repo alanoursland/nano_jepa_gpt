@@ -1,0 +1,29 @@
+{
+ "split": "tune",
+ "n_pairs": 1024,
+ "pair_seed": 5,
+ "tfidf": {
+  "raw": {
+   "top1": 0.966796875,
+   "top10": 0.9990234375,
+   "median_rank": 0.0
+  },
+  "centered": {
+   "top1": 0.978515625,
+   "top10": 1.0,
+   "median_rank": 0.0
+  }
+ },
+ "binary_idf": {
+  "raw": {
+   "top1": 0.9765625,
+   "top10": 1.0,
+   "median_rank": 0.0
+  },
+  "centered": {
+   "top1": 0.986328125,
+   "top10": 1.0,
+   "median_rank": 0.0
+  }
+ }
+}

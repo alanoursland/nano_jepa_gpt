@@ -39,7 +39,7 @@ import torch.nn.functional as F
 import data
 from baselines import env_info, per_byte
 from gpt import GPT, GPTConfig, stream_ce
-from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss
+from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss, volume_terms
 from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 V = 4096
@@ -96,6 +96,8 @@ def main():
     ap.add_argument("--jepa-sg", action="store_true", help="llmjepa: stop-gradient on the summary embedding")
     ap.add_argument("--jepa-read", choices=["end", "last"], default="end",
                     help="llmjepa: read at a closing EOT after each view (authors' code) or at the last [PRED] / summary token")
+    ap.add_argument("--vol-var", type=float, default=0.0, help="llmjepa: weight of the variance penalty (volume control)")
+    ap.add_argument("--vol-tc", type=float, default=0.0, help="llmjepa: weight of the decorrelation penalty (volume control)")
     ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
     ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
@@ -103,6 +105,9 @@ def main():
     ap.add_argument("--dyn-hidden", type=int, default=0, help="NextLat: MLP width (0 = 8/3 d_model, the paper's 2048/768)")
     args = ap.parse_args()
     lam_kl = args.lam if args.lam_kl is None else args.lam_kl
+    use_vol = bool(args.vol_var or args.vol_tc)
+    assert args.aux == "llmjepa" or not use_vol, "volume control applies to the llmjepa term"
+    aux_terms = AUX_TERMS.get(args.aux, ()) + (("vol_var", "vol_tc") if use_vol else ())
 
     dev = args.device
     run_dir = Path(__file__).resolve().parent / "runs" / args.run_dir
@@ -197,9 +202,14 @@ def main():
                     S, ls, M, lm = batch_views(fit, pairs, jepa_rows[jrng.integers(len(jepa_rows), size=args.jepa_batch)], args.jepa_k, jepa_end)
                     S, M = (torch.from_numpy(x).to(dev) for x in (S, M))
                     ls, lm = (torch.from_numpy(x).to(dev) for x in (ls, lm))
-                    l_h, l_kl = llmjepa_loss(model, dyn, S, ls, M, lm, args.jepa_sg, jepa_end), torch.zeros((), device=dev)
+                    l_h, p, t = llmjepa_loss(model, dyn, S, ls, M, lm, args.jepa_sg, jepa_end, views=True)
+                    l_kl = torch.zeros((), device=dev)
+                    if use_vol:
+                        l_var, l_tc = ((a + b) / 2 for a, b in zip(volume_terms(p), volume_terms(t)))
         ce = F.cross_entropy(logits.float().view(-1, V), tok[:, 1:].reshape(-1))
         loss = ce if dyn is None else ce + args.lam * l_h + lam_kl * l_kl
+        if use_vol:
+            loss = loss + args.vol_var * l_var + args.vol_tc * l_tc
         opt.zero_grad(set_to_none=True)
         loss.backward()
         gnorm = torch.nn.utils.clip_grad_norm_([p for g in opt.param_groups for p in g["params"]], args.grad_clip)
@@ -211,10 +221,10 @@ def main():
         li = ce.item()  # train_ema tracks CE only, comparable with E0
         run_loss = li if run_loss is None else 0.98 * run_loss + 0.02 * li
         if dyn is not None:
-            ai = (l_h.item(), l_kl.item())[:len(AUX_TERMS[args.aux])]
+            ai = (l_h.item(), l_kl.item())[:len(AUX_TERMS[args.aux])] + ((l_var.item(), l_tc.item()) if use_vol else ())
             run_aux = ai if run_aux is None else tuple(0.98 * a + 0.02 * b for a, b in zip(run_aux, ai))
         if step % 50 == 0:
-            aux_s = "".join(f"{n} {v:.4f} " for n, v in zip(AUX_TERMS[args.aux], run_aux)) if run_aux else ""
+            aux_s = "".join(f"{n} {v:.4f} " for n, v in zip(aux_terms, run_aux)) if run_aux else ""
             print(f"step {step}/{total} ce {run_loss:.4f} {aux_s}gnorm {gnorm:.3f} "
                   f"lr {opt.param_groups[0]['lr']:.2e} tok/s {B * T * step / train_s:,.0f}", flush=True)
         if step % args.eval_every == 0 or step == end or step in args.save_at:
@@ -222,7 +232,7 @@ def main():
             tce = stream_ce(model, tune, dev, n_targets=args.eval_tokens)
             hist.append({"step": step, "tokens": step * B * T, "train_ema": run_loss, "tune_prefix_ce": tce,
                          "train_s": train_s, "eval_s": time.perf_counter() - te0}
-                        | ({f"{n}_ema": v for n, v in zip(AUX_TERMS[args.aux], run_aux)} if run_aux else {}))
+                        | ({f"{n}_ema": v for n, v in zip(aux_terms, run_aux)} if run_aux else {}))
             print(hist[-1], flush=True)
         if step in args.save_at:
             save_snapshot()

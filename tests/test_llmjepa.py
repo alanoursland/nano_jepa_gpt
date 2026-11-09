@@ -2,7 +2,7 @@ import numpy as np
 import torch
 
 from gpt import GPT, GPTConfig
-from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss
+from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss, volume_terms
 
 
 def _setup(k=2):
@@ -96,3 +96,57 @@ def test_eligible_pairs_drop_overlong_summary():
     p = {k: v.copy() for k, v in pairs.items()}
     p["sum_hi"][0] = p["sum_lo"][0] + 10  # make pair 0's summary too long for a window of 8
     assert list(eligible_pairs(p, 100, 2, 8)) == [1]
+
+
+def test_volume_terms_formula():
+    z = torch.randn(32, 6)
+    v, c = volume_terms(z)
+    u = torch.nn.functional.normalize(z, dim=-1).numpy()
+    assert abs(v.item() + np.log(u.var(0, ddof=1)).mean()) < 1e-3
+    corr = np.corrcoef(u.T)
+    assert abs(c.item() - ((corr - np.eye(6))**2).sum() / 6) < 1e-3
+
+
+def test_volume_terms_scale_invariant():
+    z = torch.randn(32, 6)
+    for a, b in zip(volume_terms(z), volume_terms(100 * z)):
+        assert torch.allclose(a, b, atol=1e-4)
+
+
+def test_variance_penalty_higher_when_concentrated():
+    z = torch.randn(64, 8)
+    mean = torch.zeros(8)
+    mean[0] = 100.0
+    assert volume_terms(z + mean)[0] > volume_terms(z)[0]
+
+
+def test_decorrelation_penalty_sees_duplicated_features():
+    z = torch.randn(256, 8)
+    dup = z.clone()
+    dup[:, 1:4] = z[:, 0:1]
+    assert volume_terms(dup)[1] > 2 * volume_terms(z)[1]
+
+
+def test_volume_terms_finite_on_identical_embeddings():
+    z = torch.ones(8, 4, requires_grad=True)
+    v, c = volume_terms(z)
+    assert torch.isfinite(v) and torch.isfinite(c)
+    (v + c).backward()
+    assert torch.isfinite(z.grad).all()
+
+
+def test_volume_terms_float32_under_autocast():
+    z = torch.randn(16, 4, requires_grad=True)
+    plain = volume_terms(z)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        cast = volume_terms(z)
+    for a, b in zip(plain, cast):
+        assert a.dtype == torch.float32 and torch.equal(a, b)
+
+
+def test_views_returns_loss_and_target_keeps_grad_under_sg():
+    m, pred, stream, pairs = _setup(k=2)
+    S, ls, M, lm = _t(*batch_views(stream, pairs, [0, 1], 2))
+    loss, p, t = llmjepa_loss(m, pred, S, ls, M, lm, sg=True, views=True)
+    assert torch.allclose(loss, llmjepa_loss(m, pred, S, ls, M, lm, sg=True))
+    assert t.requires_grad and p.shape == t.shape == (2, 16)

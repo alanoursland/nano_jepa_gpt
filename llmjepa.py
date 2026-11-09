@@ -20,6 +20,9 @@ Direction: story -> summary (the reverse of the paper's default Text -> Code). C
 stream, where "\\nSummary: <summary>" follows each story, so the CE baseline sees the same text.
 [PRED] embeddings are input-only (no output row) and are saved under "aux", so the checkpoint's
 "model" is a plain GPT with E0's shape.
+
+Volume control (`volume_terms`; report 010) is an adaptation, not part of the paper: the variance
+and decorrelation penalties of Oursland, arXiv 2601.06478, applied to each view's read-out.
 """
 import numpy as np
 import torch
@@ -58,8 +61,10 @@ def batch_views(stream, pairs, rows, k, end=True):
     return S, ls, M, lm
 
 
-def llmjepa_loss(model, pred, story, story_len, summary, summary_len, sg=False, end=True):
-    """1 - cos(Pred(Enc(story)), Enc(summary)), mean over the batch. Tensors as from batch_views."""
+def llmjepa_loss(model, pred, story, story_len, summary, summary_len, sg=False, end=True, views=False):
+    """1 - cos(Pred(Enc(story)), Enc(summary)), mean over the batch. Tensors as from batch_views.
+    views=True also returns the two read-outs; the target keeps its gradient even with sg=True,
+    since sg stops only the alignment gradient."""
     B = story.shape[0]
     ar = torch.arange(B, device=story.device)
     emb = model.tok(story)
@@ -73,6 +78,21 @@ def llmjepa_loss(model, pred, story, story_len, summary, summary_len, sg=False, 
     p = h[ar, story_len + k - 1 + end]
     _, hs = model(summary, return_hidden=True)
     tgt = hs[ar, summary_len - 1 + end]
-    if sg:
-        tgt = tgt.detach()
-    return 1 - F.cosine_similarity(p.float(), tgt.float(), dim=-1).mean()
+    loss = 1 - F.cosine_similarity(p.float(), (tgt.detach() if sg else tgt).float(), dim=-1).mean()
+    return (loss, p, tgt) if views else loss
+
+
+def volume_terms(z, eps=1e-12):
+    """(variance, decorrelation) penalties of a batch of embeddings (B, d): -mean_j log Var(z_j) and
+    ||Corr(z) - I||^2_F / d. As in 2601.06478 but divided by d, so the weights don't scale with the width.
+    On unit-normalized embeddings, because cosine alignment doesn't oppose growth in scale: on raw
+    embeddings the variance penalty could fall without limit by inflating them. Always float32 (a
+    matmul under autocast would run in bf16)."""
+    with torch.autocast(z.device.type, enabled=False):
+        z = F.normalize(z.float(), dim=-1)
+        z = z - z.mean(0)
+        var = z.pow(2).sum(0) / (z.shape[0] - 1)
+        std = (var + eps).sqrt()
+        corr = (z.T @ z / (z.shape[0] - 1)) / (std[:, None] * std[None])
+        off = corr - corr.diag().diag()
+        return -torch.log(var + eps).mean(), off.pow(2).sum() / z.shape[1]

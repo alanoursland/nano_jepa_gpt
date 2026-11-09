@@ -345,3 +345,154 @@ Centered retrieval top-1 / top-10 on held-out tune pairs (chance top-1 0.001). "
    - Matching λ = 1 seeds are needed to claim stop-gradient reliably changes the outcome. That also bears on the CE question.
    - Costs per seed: about 46 min (stop-gradient), 48 min (λ = 1) and 24 min (E0-paired).
 3. λ = 0.1 with stop-gradient.
+
+## Replication, seeds 1 and 2 (2026-11-09): stop-gradient's gain at the trained read-out holds; the no-[PRED] gain and the trajectory don't
+
+**Ran:** `runs/011/run_traj_s12.sh`.
+- For seeds 1 and 2: E0-paired, λ = 1, and λ = 1 with stop-gradient, each one full epoch.
+- Snapshots at steps 300 and 800, every 1,000 steps after that, and the final step. That's 5.9 GB of snapshots for seeds 0–2 together, in `runs/011/*@*.pt`.
+- Tune diagnostics use the same fixed 1,024 held-out pairs as seed 0 (`diag_traj_tune_s{1,2}.json`).
+- Probes: `probes_v2_paired_s{1,2}.json`. Run summaries with CE: `{e0paired,llmjepa_l1,llmjepa_sg_l1}_s{1,2}.json`.
+- All of these are kept in `reports/010-data/`.
+- Seed 0 has sparser snapshots (300, 800, 2,000, 5,000), and its λ = 1 and E0-paired snapshots come from reruns to step 5,000.
+
+**Final checkpoints,** centered retrieval top-1 on held-out tune pairs (chance 0.001):
+
+| seed | E0-paired: eot / random [PRED] | λ = 1: pred / eot | **stop-grad: pred** / eot | stop-grad off-mean (pred) |
+|---|---|---|---|---|
+| 0 | 0.076 / 0.076 | 0.068 / 0.003 | **0.452** / 0.341 | 0.014 |
+| 1 | 0.135 / 0.121 | 0.040 / 0.006 | **0.483** / 0.267 | 0.021 |
+| 2 | 0.128 / 0.119 | 0.092 / 0.002 | **0.739** / 0.031 | 0.001 |
+
+**Trajectories** (centered top-1; pred / eot for the JEPA arms):
+- **λ = 1, no stop-gradient: the same pattern in all three seeds.**
+  - The best sampled snapshot is early, at step 800 or before (0.35, 0.29, 0.24 pred).
+  - The no-`[PRED]` read-out goes first: below 0.02 by step 2,000 in seeds 0 and 1, and by step 1,000 in seed 2.
+  - The `[PRED]` read-out ends at 0.04–0.09, below E0-paired.
+- **Stop-gradient: the trained-read-out gain holds at the end, but the path differs by seed.**
+  - *Seed 1* swings widely between neighbouring snapshots: for example 0.83 at step 10,000, 0.23 at 11,000, 0.85 at 12,000, 0.40 at 13,000. Its peak is 0.86 (step 9,000).
+  - *Seed 2* stays at 0.64–0.85 on the `[PRED]` read-out from step 3,000 on. But its no-`[PRED]` read-out drops from 0.54 to 0.07 between steps 12,000 and 13,000, and stays at 0.03–0.05 to the end.
+  - *Seed 0* dipped to 0.04 at step 5,000 (see above).
+  - A binomial SE at these rates is at most about 0.016, so swings of 0.3–0.6 are changes in the model, not sampling noise from the pair draw.
+- **E0-paired's closing-EOT alignment** moves between 0.12 and 0.24 over training in seeds 1 and 2 and ends at 0.13. Seed 0's fall to 0.08 is the low end.
+- **Concentration size and retrieval quality move separately again.** Seed 2's stop-gradient run has the best final `[PRED]` retrieval (0.74) at an off-mean share of only 0.001, while seed 1's has 0.021 and retrieves 0.48.
+- **Caution on reading peaks:** each seed has 20 snapshots scored on one fixed tune sample. The best snapshot is therefore an optimistic estimate. The final checkpoint, fixed in advance, is the fair comparison.
+
+**CE** (nats/token, mean of 3 seeds; differences paired by seed, since each seed shares its CE batches across the three arms):
+
+| | tune | val | val unseen | SD across seeds (val unseen) | val unseen − E0-paired, per seed | mean ± SE |
+|---|---|---|---|---|---|---|
+| E0-paired | 1.3601 | 1.3992 | 1.4193 | 0.0065 | | |
+| λ = 1 | 1.3552 | 1.3943 | 1.4146 | 0.0023 | −0.009, +0.004, −0.009 | −0.005 ± 0.004 |
+| λ = 1 + stop-grad | 1.3568 | 1.3959 | 1.4160 | 0.0040 | −0.001, −0.000, −0.009 | −0.003 ± 0.003 |
+
+- **Seed 0's −0.009 for λ = 1 doesn't hold up as a clear effect.** Over three seeds the mean is −0.005 ± 0.004, about 1 SE. Seed 1 goes the other way.
+- **E0-paired varies much more across seeds** (SD 0.0065) than E0 on stories (about 0.001). That isn't explained here. Seed 0's single-seed comparisons above should be read with that spread in mind.
+- Both JEPA arms are within the report 008 CE allowance (no more than 0.02 worse).
+
+**Probes** (3-seed means; differences paired by seed, mean ± SE):
+
+| | L4 fut_8 (nats) | L4 to_end − position (R²) | L6 fut_8 | L6 to_end − position |
+|---|---|---|---|---|
+| E0-paired | 0.256 | 0.278 | 0.286 | 0.213 |
+| λ = 1 − E0-paired | +0.003 ± 0.002 | 0.000 ± 0.003 | −0.003 ± 0.002 | **−0.015 ± 0.004** |
+| stop-grad − E0-paired | +0.004 ± 0.004 | −0.001 ± 0.003 | +0.001 ± 0.001 | −0.002 ± 0.003 |
+
+- **At layer 4, the report 008 criterion's primary layer, neither JEPA arm differs from E0-paired by more than 2 SE.** By that criterion, neither gives a better representation.
+- **λ = 1 lowers layer-6 `to_end` by 0.015 (about 3.7 SE).** That fits its states being pulled toward a shared direction at the end, but this wasn't a planned comparison.
+- For scale, NextLat λ = 0.1 was +0.026 fut_8 and +0.021 to_end over E0 at layer 4.
+
+**What this establishes** (three seeds, one epoch):
+- **The published construction without stop-gradient reliably loses held-out alignment.** λ = 1 ends below E0-paired on both read-outs in all three seeds.
+- **Stop-gradient reliably gives much better final alignment at its trained `[PRED]` read-out:** 0.45–0.74 against 0.08–0.14 for E0-paired. That comparison has an asymmetry, though: E0-paired's `[PRED]` is random, not trained. On the controlled no-`[PRED]` read-out, the gain holds in two seeds (0.34 and 0.27) and fails in the third (0.03). So it isn't reliable.
+- **Training under stop-gradient is unstable** in retrieval terms, so results depend on when training stops.
+- **Neither arm changes the report 008 probes at layer 4,** and CE differences are within about 1 SE.
+
+**What it doesn't:** why the alignment is unstable, whether the `[PRED]` read-out's alignment is useful for anything beyond retrieving its own summary, or anything about LeCun-style JEPA in general.
+
+**Options:**
+1. **An explicit anti-collapse term** (VICReg variance and covariance, or SIGReg) with stop-gradient, as a labeled new variant. It would be judged on held-out retrieval at the final checkpoint and on its stability across snapshots, not on variance statistics.
+2. **Look into the instability** using the saved snapshots (no training): for example, what changes in the `[PRED]` embeddings, or in the summary embedding, between seed 1's steps 10,000, 11,000 and 12,000.
+3. **λ = 0.1 with stop-gradient,** in case the instability comes from the term's weight.
+
+## Volume control: implementation and pilot plan (2026-11-09)
+
+**What's being tested.** Volume control preserves diversity in a representation while another objective pushes for agreement. Without that counterpressure, a model can lower its loss by making different inputs produce nearly identical representations. Oursland's [2601.06478](https://arxiv.org/abs/2601.06478) implements it with two penalties: variance, against constant features, and decorrelation, against features that duplicate each other. Features can each have high variance while all encoding the same quantity, so both matter.
+
+- **This is a testable adaptation, not an established result.** The paper tests a single-layer decoder-free model with a log-sum-exp objective. Its account doesn't by itself give an anti-collapse guarantee for a cosine JEPA objective.
+- **Close relatives:** VICReg (agreement, plus a variance hinge, plus covariance redundancy reduction) and LeJEPA's SIGReg (an isotropic Gaussian target for the embedding distribution, which is broader). There is no evidence yet that this form beats either here.
+- **Success** means stable held-out discrimination (final checkpoint, on both read-outs, and across snapshots), useful probes or downstream behavior, and acceptable CE. Variance statistics alone don't count: more volume can encode irrelevant variation.
+
+**Implementation** (`volume_terms` in `llmjepa.py`; `--vol-var`, `--vol-tc` in `train.py`, default 0, which leaves training unchanged):
+
+`L = CE + λ (1 − cos) + w_var · L_var + w_tc · L_tc`, where each penalty is the average over the two views' read-outs (the story's `[PRED]` read-out and the summary's closing EOT), and for a batch z:
+- `L_var = −mean_j log Var(z_j)`
+- `L_tc = ‖Corr(z) − I‖²_F / d`
+
+**Departures from the paper, each deliberate:**
+- **Unit-normalized embeddings.** Cosine doesn't oppose growth in scale, unlike the paper's LSE term, so on raw embeddings `−log Var` could fall without limit by inflating them. On the unit sphere the total variance is capped.
+- **Divided by d** (a mean over dimensions, and the Frobenius norm over d), so the weights don't depend on the width. The paper sums over 64 units.
+- **Always float32.** A matmul under autocast would otherwise run in bf16.
+- **The target's volume gradient is kept under `--jepa-sg`.** Stop-gradient stops only the alignment gradient.
+
+**Limits of the estimate.** With 64 pairs in 384 dimensions, the sample correlation has rank at most 63, so `L_tc` can't go below about 5 in a batch, even for embeddings that are independent across the data. The gradient can still reduce true correlations, but it's noisy. `--jepa-batch` can raise the batch at extra cost. VICReg also uses batches smaller than its embedding width.
+
+**Tests** (`tests/test_llmjepa.py`, 66 passing in all): the formula against numpy, scale invariance, higher variance penalty when concentrated, higher decorrelation penalty with duplicated features, finite values and gradients on identical embeddings, float32 under autocast, and that the target keeps its gradient under stop-gradient.
+
+**Weights: a smoke test ruled out the paper's 1.0.** At `w_var = w_tc = 1`, the gradient norm is 20–50 (about 1 without the terms). With a gradient clip of 1.0, that shrinks the CE update, and CE at step 100 is 6.95 against 5.55. The paper's weights were untuned, and its model differs. So the pilot uses 0.01 and 0.1 (both penalties at the same weight), bracketing a volume gradient comparable to CE's.
+
+**Pilot** (`runs/011/run_vol_pilot.sh`; about 15 min of GPU, not run yet):
+- λ = 1, **no stop-gradient** (the case that loses alignment in all three seeds), seed 0, 2,000 steps of the full-epoch LR schedule, snapshots at 300, 800 and 2,000.
+- Tune diagnostics on the same held-out pairs, alongside the existing seed-0 E0-paired and λ = 1 snapshots at the same steps (`diag_vol_pilot_s0`).
+- **Read it as a screen only.** The earlier 300-step pilot showed that early results may not last. λ = 1's no-`[PRED]` read-out had already fallen by step 2,000 (0.014), so that's the first thing to look at. A promising setting would need a full epoch and more seeds.
+
+## Volume-control pilot (2026-11-09): alignment holds to step 2,000 at no CE cost, but retrieval turns out to be solvable by word overlap
+
+**Ran:** `runs/011/run_vol_pilot.sh` as planned: λ = 1, no stop-gradient, seed 0, 2,000 steps of the full-epoch LR schedule, with both penalties at weight w. Diagnostics are in `reports/010-data/diag_vol_pilot_s0.json`, run summaries in `vol_w0.01_s0.json` and `vol_w0.1_s0.json`.
+
+Centered retrieval top-1 on the fixed 1,024 held-out tune pairs (chance 0.001). Pred / eot (no `[PRED]`) for the JEPA arms; eot for E0-paired:
+
+| step | E0-paired | λ = 1 | **λ = 1 + volume, w = 0.01** | λ = 1 + volume, w = 0.1 |
+|---|---|---|---|---|
+| 300 | 0.167 | 0.272 / 0.268 | 0.687 / 0.676 | 0.093 / 0.093 |
+| 800 | 0.146 | 0.349 / 0.317 | 0.968 / 0.969 | 0.824 / 0.829 |
+| 2,000 | 0.140 | 0.288 / 0.014 | **0.979 / 0.979** | 0.958 / 0.959 |
+
+At step 2,000:
+
+| | E0-paired | λ = 1 | w = 0.01 | w = 0.1 |
+|---|---|---|---|---|
+| tune-prefix CE | 1.8446 | 1.8467 | **1.8429** | 2.0001 |
+| off-mean share, story pred | 0.063 | 0.0001 | 0.052 | 0.74 |
+| centered effective rank, story pred / summary | 7.5 / 9.3 | 35 / 40 | 233 / 233 | 228 / 227 |
+| raw cos, matched / shuffled | 0.965 / 0.934 | 0.9999 / 0.9999 | 0.990 / 0.948 | 0.915 / 0.260 |
+| centered cos, matched | 0.609 | 0.434 | 0.812 | 0.883 |
+| story last-token retrieval (top-1) | 0.180 | 0.071 | 0.000 | 0.044 |
+| `train_s` | 165 | 337 | 360 | 361 |
+
+**The lexical baseline.** A top-1 of 0.98 was high enough to need a check, so I added `llmjepa_lexical.py`: retrieval by token overlap alone, no model, on the same 1,024 pairs (`reports/010-data/lexical_tune.json`).
+
+| | top-1, raw | top-1, centered | top-10, centered |
+|---|---|---|---|
+| TF-IDF | 0.967 | 0.979 | 1.00 |
+| binary × IDF | 0.977 | 0.986 | 1.00 |
+
+**This changes how every retrieval number in this report should be read.** Among 1,024 random pairs, a summary can be found almost perfectly from the words it shares with its story. Retrieval here doesn't require anything beyond lexical overlap, so high retrieval doesn't show abstraction or understanding. Every model in this report, including the stop-gradient runs' best snapshots (0.86), scored at or below a bag of tokens.
+
+**Reading.**
+- **Volume control did what it was built to do, over this short window.** At w = 0.01, the no-`[PRED]` read-out, which λ = 1 had lost by step 2,000 (0.014), is at 0.979. Off-mean share is 0.05 against 0.0001, and effective rank is 233 against 35.
+- **CE is not hurt at w = 0.01** (1.8429 against 1.8446 for E0-paired). w = 0.1 is much worse (2.0001, +0.156), and it would fail the report 008 allowance if that gap persisted.
+- **The `[PRED]` tokens add nothing here:** the two read-outs agree within 0.01 at every step, for both weights.
+- **The story's last token gets worse than baseline** (0.000 against 0.18). The alignment sits at the read-out position.
+- **The JEPA loss settles at about the penalty weight:** 0.0100 at w = 0.01, and about 0.10 at w = 0.1, from step 300 on. A simple balance explains it. If `s` is the off-mean share and `c` the centered matched cosine, then `1 − cos ≈ s(1 − c)`, and the variance penalty is about `−w log s`. Minimizing over `s` gives `s(1 − c) ≈ w`. The measured values fit at w = 0.01: 0.0146 × (1 − 0.298) = 0.0102 at step 300, and 0.052 × (1 − 0.812) = 0.0097 at step 2,000. At w = 0.1, step 2,000 gives 0.74 × (1 − 0.883) = 0.087, so the fit is looser. This is my own approximation, not a tested result. If it's right, w directly sets the size of the remaining alignment error.
+- **`L_tc` stays near its sampling floor** (6.8, where independent features would give about 6). So these batches can't tell whether true correlations are falling. The rise in effective rank on 1,024 pairs suggests the embeddings are spreading, but this doesn't separate the two penalties, since they were only run together.
+
+**What this establishes** (one seed, 2,000 steps): volume control at w = 0.01 keeps both read-outs discriminating where plain λ = 1 loses the no-`[PRED]` one, keeps the embeddings far less concentrated, and has no visible CE cost. **What it doesn't:**
+- that this lasts: stop-gradient seed 0 was at 0.51 at step 2,000 and fell to 0.05 at step 5,000;
+- that the retained distinctions are anything more than which words occurred. The result is what a learned bag-of-words at the read-out would produce, though that isn't tested;
+- anything about probes, which weren't run at 2,000 steps, or held-out CE.
+
+**Options:**
+1. **A harder alignment test before more training** (no training needed, uses saved snapshots). Retrieval where word overlap fails or is controlled: for example, candidates restricted to the summaries that TF-IDF ranks highest for that story, reporting how much a model adds, or a score on the pairs TF-IDF gets wrong. All the existing snapshots can be rescored.
+2. **A full epoch of w = 0.01,** with snapshots and probes, to see whether it's stable.
+3. **Each penalty alone,** to separate the variance and decorrelation effects.
