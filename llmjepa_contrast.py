@@ -2,6 +2,8 @@
 
   python llmjepa_contrast.py --check    # inventories and lengths; writes the review file; scores nothing
   python llmjepa_contrast.py --score    # -> runs/011/contrast_scores_v0.json, copied to reports/010-data/
+  python llmjepa_contrast.py --loglik   # -> runs/011/contrast_loglik_v0.json, copied to reports/010-data/
+  python llmjepa_contrast.py --score --out tag --ckpts a b   # other checkpoints; --ckpts last
 
 Reads reports/010-data/contrast_v0.json. Each group has summaries a and b and stories a and b, where
 story x's correct summary is summary x. --check compares the two summaries' word and BPE token
@@ -18,6 +20,11 @@ inventories, with the "\\nSummary: " prefix used in training, and renders contra
   observations, and a fixed preference for one candidate can't get both.
 - A development set: identical token inventories are not identical token sequences, and opposing
   first-mention order defeats only that one shortcut.
+
+--loglik, a candidate positive control: the summed log-probability of each candidate's tokens,
+through its terminating EOT, given EOT + story + "\\nSummary:". As in training, the space after the
+colon belongs to the candidate's first token. Margins, ties, categories and groups as above; also
+per candidate token, as a sensitivity check for the near-match stories, whose lengths differ.
 """
 import hashlib
 import json
@@ -43,6 +50,11 @@ ROOT = Path(__file__).resolve().parent
 SET = ROOT / "reports" / "010-data" / "contrast_v0.json"
 SET_SHA256 = "fd57a1e9502588b461394ceab2a4a8646d6e15818c02cbbd31af29b0671f49fc"  # the reviewed file
 CHECKPOINTS = ["e0paired_s0_traj@2000", "llmjepa_l1_s0_traj@2000", "llmjepa_sg_l1_s0@2000", "vol_w0.01_s0@2000"]
+LOGLIK_CHECKPOINTS = {
+    "step_2000": (2000, [f"{a}@2000" for a in ("e0paired_s0_traj", "e0paired_s1", "e0paired_s2", "llmjepa_l1_s0_traj", "llmjepa_l1_s1", "llmjepa_l1_s2",
+                                               "llmjepa_sg_l1_s0", "llmjepa_sg_l1_s1", "llmjepa_sg_l1_s2", "vol_w0.01_s0")]),
+    "full_epoch": (17217, [f"{a}_s{s}" for a in ("e0paired", "llmjepa_l1", "llmjepa_sg_l1") for s in range(3)]),
+}
 WORD = re.compile(r"[A-Za-z']+")
 
 
@@ -123,11 +135,57 @@ def summarize(correct, wrong, groups, exact):
         named[c] = [g for g in g_all if groups[g]["category"] == c]
     for name, gs in named.items():
         out[name] = {**subset(m, [i for g in gs for i in (2 * g, 2 * g + 1)]), **group_outcomes(m, gs)}
-    out["errors"] = {f"{g['id']}{x}": m[2 * n + j].item() for n, g in enumerate(groups) for j, x in enumerate("ab") if m[2 * n + j] <= 0}
+    margins = {f"{g['id']}{x}": m[2 * n + j].item() for n, g in enumerate(groups) for j, x in enumerate("ab")}
+    out["margins"], out["errors"] = margins, {k: v for k, v in margins.items() if v <= 0}
     return out
 
 
-def score(s, tok):
+def candidate_ids(summary, tok):
+    """The tokens after "\\nSummary:" plus the terminating EOT; the following space is part of the first token."""
+    head, ids = tok.encode(SUMMARY_PREFIX.rstrip(" ")).ids, tok.encode(SUMMARY_PREFIX + summary).ids
+    assert ids[:len(head)] == head, summary
+    return ids[len(head):] + [0]
+
+
+@torch.no_grad()
+def continuation_logprob(m, context, cand):
+    """Summed log-probability of cand given context, each token predicted from everything before it."""
+    device = next(m.parameters()).device
+    x = torch.tensor([context + cand[:-1]], device=device)
+    lp = F.log_softmax(m(x)[0, len(context) - 1:].double(), -1)
+    return lp.gather(1, torch.tensor(cand, device=device)[:, None]).sum().item()
+
+
+def loglik_scores(m, groups, exact, tok):
+    head, sc, sw, nc, nw = tok.encode(SUMMARY_PREFIX.rstrip(" ")).ids, [], [], [], []
+    for g, same in zip(groups, exact):
+        cand = {x: candidate_ids(g["summaries"][x], tok) for x in "ab"}
+        assert not same or len(cand["a"]) == len(cand["b"]), g["id"]
+        for x, y in ("ab", "ba"):
+            context = [0] + tok.encode(g["stories"][x]).ids + head
+            sc.append(continuation_logprob(m, context, cand[x])), sw.append(continuation_logprob(m, context, cand[y]))
+            nc.append(len(cand[x])), nw.append(len(cand[y]))
+    sc, sw, nc, nw = (torch.tensor(v, dtype=torch.float64) for v in (sc, sw, nc, nw))
+    return {"sum": summarize(sc, sw, groups, exact), "per_token": summarize(sc / nc, sw / nw, groups, exact)}
+
+
+def loglik(s, tok, checkpoints=LOGLIK_CHECKPOINTS):
+    assert hashlib.sha256(SET.read_bytes()).hexdigest() == SET_SHA256, "contrast_v0.json differs from the reviewed file"
+    groups = s["groups"]
+    exact = [inventories(g, tok)["tokens"] == ([], []) for g in groups]
+    out = {"settings": {"set_sha256": SET_SHA256, "checkpoints": checkpoints, "n_exact_groups": sum(exact),
+                        "context": 'EOT + story + "\\nSummary:"', "continuation": "candidate tokens + EOT"}}
+    for duration, (step, names) in checkpoints.items():
+        for name in names:
+            ck = torch.load(ROOT / "runs" / "011" / f"{name}.pt", map_location="cpu", weights_only=False)
+            assert ck["step"] == step, (name, ck["step"])
+            m = GPT(GPTConfig(**ck["cfg"])).to(0).eval()
+            m.load_state_dict(ck["model"])
+            out[f"{duration}/{name}"] = loglik_scores(m, groups, exact, tok)
+    return out
+
+
+def score(s, tok, checkpoints=CHECKPOINTS):
     assert hashlib.sha256(SET.read_bytes()).hexdigest() == SET_SHA256, "contrast_v0.json differs from the reviewed file"
     groups = s["groups"]
     exact = [inventories(g, tok)["tokens"] == ([], []) for g in groups]
@@ -138,7 +196,7 @@ def score(s, tok):
     ok = eligible_pairs(cal_pairs, len(cal_stream), K, 512, end=True)
     ok = ok[cal_pairs["unseen"][ok] & cal_pairs["summary_unseen"][ok]]
     cal = ok[np.random.default_rng(PAIR_SEED).choice(len(ok), N_PAIRS, replace=False)]
-    out = {"settings": {"set_sha256": SET_SHA256, "checkpoints": CHECKPOINTS, "n_exact_groups": sum(exact),
+    out = {"settings": {"set_sha256": SET_SHA256, "checkpoints": checkpoints, "n_exact_groups": sum(exact),
                         "calibration": f"tune, {N_PAIRS} held-out pairs, seed {PAIR_SEED}"}}
 
     def both(P, Q, mp, mq):
@@ -150,8 +208,8 @@ def score(s, tok):
     P, Q = (tens(bags(stream, pairs[lo], pairs[hi], rows, 4096)) for lo, hi in (("story_lo", "story_hi"), ("sum_lo", "sum_hi")))
     out["tfidf"] = both(P, Q, tens(S).mean(0), tens(M).mean(0))
 
-    for name in CHECKPOINTS:
-        ck = torch.load(ROOT / "runs" / "011" / f"{name}.pt", map_location="cpu")
+    for name in checkpoints:
+        ck = torch.load(ROOT / "runs" / "011" / f"{name}.pt", map_location="cpu", weights_only=False)
         m = GPT(GPTConfig(**ck["cfg"])).to(0).eval()
         m.load_state_dict(ck["model"])
         trained = "aux" in ck
@@ -170,14 +228,20 @@ def score(s, tok):
 def main():
     s = json.loads(SET.read_text(encoding="utf-8"))
     tok = Tokenizer.from_file(str(data.tok_dir(4096) / "tokenizer.json"))
-    if "--score" in sys.argv:
-        out = score(s, tok)
-        path = ROOT / "runs" / "011" / "contrast_scores_v0.json"
+    if "--score" in sys.argv or "--loglik" in sys.argv:
+        is_score = "--score" in sys.argv
+        names = sys.argv[sys.argv.index("--ckpts") + 1:] if "--ckpts" in sys.argv else None  # full-epoch names; must come last
+        suffix = "_" + sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else ""
+        if is_score:
+            out = score(s, tok, names) if names else score(s, tok)
+        else:
+            out = loglik(s, tok, {"full_epoch": (17217, names)}) if names else loglik(s, tok)
+        path = ROOT / "runs" / "011" / f"contrast_{'scores' if is_score else 'loglik'}_v0{suffix}.json"
         path.write_text(json.dumps(out, indent=1))
         shutil.copy(path, ROOT / "reports" / "010-data" / path.name)
         print("wrote", path)
         return
-    assert "--check" in sys.argv, "use --check or --score"
+    assert "--check" in sys.argv, "use --check, --score or --loglik"
     ids = [g["id"] for g in s["groups"]]
     assert len(set(ids)) == len(ids)
     for g in s["groups"]:

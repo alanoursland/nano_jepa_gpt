@@ -592,6 +592,306 @@ TF-IDF ties on the 26 exact-inventory stories, as it must. On the 4 near-match s
 - Anything about full-epoch models: these are seed 0, step 2,000. E0-paired is also at chance here, so there's **no positive control**, and we don't know that any model in this family can pass this test.
 - A precise estimate: treating each group as one observation, the standard error of accuracy is about 0.08 for VC, so moderate sensitivity isn't excluded. This is a development set.
 
+## Log-likelihood candidate positive control: rules (2026-11-09)
+
+Added after the contrast results, so it's a separate analysis of the same reviewed set (`llmjepa_contrast.py --loglik`). It's a candidate positive control until it succeeds. It uses no training, and these rules were recorded before any likelihood was computed.
+
+- **Score.** For each story and each of its two candidates, the summed log-probability of the candidate's tokens through its terminating EOT, conditioned on EOT + story + `"\nSummary:"`. In the training format the space after the colon is part of the candidate's first token (` Tom`), so the context ends at the colon. Only the continuation is scored. The margin is correct minus incorrect.
+- **Primary:** the summed score on the 26 exact-inventory stories, where the candidates have equal length, so a length preference is controlled.
+- **Secondary:** the 4 near-match stories, reported separately, with the score per candidate token as a sensitivity check.
+- **As before:** margins, tied stories at half credit, categories and reversal-group outcomes.
+- **Checkpoints, durations kept apart:** step 2,000 (E0-paired, λ = 1 and stop-gradient, seeds 0–2, and VC w = 0.01, seed 0) and full epoch (E0-paired, λ = 1 and stop-gradient, seeds 0–2). No full-epoch VC model exists yet. Log-likelihood doesn't use the read-out or `[PRED]`.
+
+**Interpretation, set in advance:**
+- *Likelihood succeeds, embeddings fail:* the model can distinguish the summaries when conditioned on the story, and direct embedding similarity fails to expose that ability. This doesn't prove the information was already stored in the closing-EOT vector, since the model performs additional computation while processing the summary.
+- *Both fail:* neither tested interface demonstrates the ability. That doesn't establish that the model cannot do the task under another formulation, or that longer training will fix it.
+- *Full-epoch likelihood succeeds where step 2,000 fails:* stronger evidence that training duration matters for this test.
+
+No numerical pass mark was set. The result is read from accuracy, group outcomes and margins, and it's a development set.
+
+## Log-likelihood candidate positive control: results (2026-11-09): it hasn't succeeded
+
+**Ran:** `python llmjepa_contrast.py --loglik` under the rules above. Every margin is in `reports/010-data/contrast_loglik_v0.json`. No story tied on any checkpoint. Accuracy is on the summed score unless marked per token.
+
+**Step 2,000:**
+
+| | exact 26 | exact groups: both right / both wrong / split | mean margin (nats) | near 4, sum / per token | who / order / outcome, all stories |
+|---|---|---|---|---|---|
+| E0-paired, seed 0 | 0.462 | 3 / 4 / 6 | +0.014 | 0.50 / 0.50 | 0.60 / 0.50 / 0.30 |
+| E0-paired, seed 1 | 0.500 | 3 / 3 / 7 | +0.236 | 0.50 / 1.00 | 0.70 / 0.40 / 0.40 |
+| E0-paired, seed 2 | 0.500 | 4 / 4 / 5 | +0.028 | 0.50 / 0.75 | 0.80 / 0.30 / 0.40 |
+| λ = 1, seed 0 | 0.500 | 4 / 4 / 5 | -0.486 | 0.50 / 0.50 | 0.60 / 0.50 / 0.40 |
+| λ = 1, seed 1 | 0.538 | 4 / 3 / 6 | -0.022 | 0.50 / 0.50 | 0.70 / 0.50 / 0.40 |
+| λ = 1, seed 2 | 0.500 | 5 / 5 / 3 | -0.107 | 0.50 / 0.50 | 0.70 / 0.40 / 0.40 |
+| stop-gradient, seed 0 | 0.423 | 3 / 5 / 5 | +0.148 | 0.50 / 0.50 | 0.50 / 0.50 / 0.30 |
+| stop-gradient, seed 1 | 0.462 | 2 / 3 / 8 | -0.381 | 0.50 / 0.25 | 0.50 / 0.60 / 0.30 |
+| stop-gradient, seed 2 | 0.500 | 3 / 3 / 7 | +0.709 | 0.50 / 0.75 | 0.70 / 0.40 / 0.40 |
+| VC w = 0.01, seed 0 | 0.500 | 1 / 1 / 11 | -0.467 | 0.50 / 0.25 | 0.40 / 0.60 / 0.50 |
+
+**Full epoch (no VC model exists yet):**
+
+| | exact 26 | exact groups: both right / both wrong / split | mean margin (nats) | near 4, sum / per token | who / order / outcome, all stories |
+|---|---|---|---|---|---|
+| E0-paired, seed 0 | 0.538 | 4 / 3 / 6 | +0.783 | 0.50 / 0.50 | 0.80 / 0.40 / 0.40 |
+| E0-paired, seed 1 | 0.615 | 6 / 3 / 4 | +0.734 | 0.50 / 0.75 | 0.80 / 0.50 / 0.50 |
+| E0-paired, seed 2 | 0.462 | 3 / 4 / 6 | -0.239 | 0.50 / 0.50 | 0.50 / 0.50 / 0.40 |
+| λ = 1, seed 0 | 0.423 | 2 / 4 / 7 | +0.362 | 0.50 / 0.50 | 0.60 / 0.40 / 0.30 |
+| λ = 1, seed 1 | 0.423 | 3 / 5 / 5 | +0.787 | 0.50 / 0.25 | 0.50 / 0.50 / 0.30 |
+| λ = 1, seed 2 | 0.462 | 3 / 4 / 6 | +0.796 | 0.50 / 0.75 | 0.60 / 0.50 / 0.30 |
+| stop-gradient, seed 0 | 0.654 | 4 / 0 / 9 | +1.505 | 0.50 / 0.75 | 0.80 / 0.60 / 0.50 |
+| stop-gradient, seed 1 | 0.538 | 4 / 3 / 6 | +0.239 | 0.50 / 0.50 | 0.70 / 0.50 / 0.40 |
+| stop-gradient, seed 2 | 0.538 | 5 / 4 / 4 | +0.446 | 0.50 / 0.75 | 0.80 / 0.50 / 0.30 |
+
+**How many checkpoints got each story right** (summed score, margin > 0):
+
+| group | story order | step 2,000: story a / story b | full epoch: story a / story b |
+|---|---|---|---|
+| R1 | matches | 9 / 10 of 10 | 9 / 9 of 9 |
+| R2 | opposes | 0 / 4 of 10 | 3 / 7 of 9 |
+| R3 | opposes | 8 / 9 of 10 | 8 / 6 of 9 |
+| R4 | matches | 6 / 10 of 10 | 9 / 9 of 9 |
+| R5 | opposes | 0 / 6 of 10 | 0 / 1 of 9 |
+| O1 | matches | 9 / 3 of 10 | 9 / 0 of 9 |
+| O2 | opposes | 10 / 0 of 10 | 9 / 0 of 9 |
+| O3 | matches | 10 / 5 of 10 | 9 / 7 of 9 |
+| O4 | opposes | 5 / 1 of 10 | 9 / 0 of 9 |
+| O5 | opposes | 3 / 1 of 10 | 1 / 0 of 9 |
+| S1 | opposes | 3 / 2 of 10 | 0 / 1 of 9 |
+| S2 | opposes | 0 / 1 of 10 | 3 / 3 of 9 |
+| S3 | matches | 10 / 0 of 10 | 9 / 0 of 9 |
+| S4 | matches | 10 / 0 of 10 | 9 / 0 of 9 |
+| S5 | matches | 6 / 6 of 10 | 9 / 0 of 9 |
+
+**Reading, against the interpretations set in advance.**
+- **The control has not succeeded, so it stays a candidate.** On the 26 exact-inventory stories, step-2,000 accuracy is 0.423–0.538, and full-epoch accuracy is 0.423–0.654. Mean accuracy by arm is 0.44–0.58. No arm consistently gets both stories of a reversal group right.
+- **At step 2,000, both interfaces fail.** Neither embedding similarity nor likelihood demonstrates the ability. That doesn't establish that the model can't do the task under another formulation, or that longer training will fix it.
+- **Full epoch isn't stronger evidence that duration matters.** Best is stop-gradient seed 0 at 0.654 (4 groups both right, 0 both wrong), but seeds 1 and 2 are 0.538. Across seeds, E0-paired goes from 0.487 to 0.538 and stop-gradient from 0.462 to 0.577, while λ = 1 goes from 0.513 to 0.436. These don't show a duration effect, given the seed-to-seed spread.
+- **VC at step 2,000 is 0.500, with 1 group both right, 1 both wrong and 11 split.** It's one seed, and it neither gains nor visibly loses against the other step-2,000 models.
+- **Near-match stories:** every checkpoint gets S3a and S4a right and S3b and S4b wrong on the summed score, so it always prefers the candidate without "not". Per token, accuracy varies from 0.25 to 1.00 and shows no pattern.
+
+**After-the-fact description, not a planned test.** Pooling checkpoints, likelihood is right on 0.74 (step 2,000) and 0.78 (full epoch) of stories in the 10 exact-inventory stories whose order matches the summary, and on 0.33 and 0.35 of the 16 that oppose it. That's what a preference for the story's surface order would produce, but the checkpoints are correlated, this split wasn't specified in advance, and the two sets of stories differ in content. R1 and R4 are reversed correctly at every full-epoch checkpoint, which could be a local phrase shortcut ("ran after Mia" toward "chased Mia"). R3 is mostly right even though its order opposes, so surface order isn't the whole account. Several groups are fixed preferences (O1, O2, O4, S5 at full epoch).
+
+**What follows.** We still have no positive control on this set, so the embedding failure can't be read as a loss specific to JEPA or VC: the plain E0-paired model doesn't demonstrate the ability through its likelihood either. This doesn't change the case for the full-epoch VC run, which asks a different question, whether the anti-collapse effect lasts.
+
+## Full-epoch volume control: plan (2026-11-09)
+
+**Question:** does VC's anti-collapse effect survive training, without harming language modeling? The contrast set hasn't established a usable measure of structural improvement, so it doesn't block this.
+
+**Configuration** (`runs/011/run_vol_full.sh`, about an hour of GPU): the pilot's, unchanged. λ = 1, no stop-gradient, both penalties at 0.01, seed 0, same data and full-epoch LR schedule. It's a fresh run from step 0 rather than a resume, so the schedule is the original one and the new step-2,000 snapshot can be compared with the pilot's.
+
+**Measured:**
+- Snapshots at 300, 800, 2,000, then every 1,000 steps, plus the final step. Fixed-tune-pair retrieval, concentration, effective rank and tune-prefix CE at each.
+- At the final checkpoint: the existing probes, the full CE evaluation, and contrast scoring through both interfaces (embedding and likelihood). The embedding test also scores the seed-0 full-epoch comparators.
+
+**Reporting.** The headline is the final checkpoint plus the trajectory, not the best retrieval snapshot. Near-perfect lexical retrieval would establish sustained discrimination, not understanding. If VC lasts, the next experiments are variance-only versus decorrelation-only, then replication of the informative conditions.
+
+## Full-epoch volume control, seed 0 (2026-11-09): the anti-collapse effect lasts, CE cost is small, and the future-token probes are lower
+
+**Ran:** `runs/011/run_vol_full.sh` as planned: a fresh run from step 0, λ = 1, no stop-gradient, both penalties at 0.01, seed 0, 17,217 steps. Results are in `reports/010-data/`: `vol_w0.01_s0_full.json`, `diag_vol_full_tune_s0.json`, `probes_v2_vol_full_s0.json`, `contrast_scores_v0_full_s0.json` and `contrast_loglik_v0_vol_full.json`. Training code is at ff5134e; the uncommitted changes in that tree were to contrast scoring and reports only.
+
+**Consistency with the pilot.** The new step-2,000 snapshot matches the pilot closely but not exactly, as expected without deterministic mode: retrieval 0.975 / 0.972 against 0.980 / 0.979, tune-prefix CE 1.8415 against 1.8429, off-mean share 0.051 against 0.052, effective rank 234 against 233.
+
+**Final checkpoint against the seed-0 full-epoch comparators** (fixed 1,024 held-out tune pairs; chance 0.001):
+
+| final checkpoint | centered top-1, pred | centered top-1, eot | off-mean share, story pred | effective rank, story pred / summary | story last-token top-1 | val-unseen CE | `train_s` |
+|---|---|---|---|---|---|---|---|
+| E0-paired | n/a (random [PRED]) | 0.076 | 0.06226 | 5 / 6 | 0.182 | 1.4209 | 1421 |
+| λ = 1 | 0.068 | 0.003 | 0.00002 | 35 / 32 | 0.009 | 1.4120 | 2890 |
+| stop-gradient | 0.452 | 0.341 | 0.01369 | 2 / 2 | 0.025 | 1.4201 | 2749 |
+| **VC, w = 0.01** | 0.957 | 0.959 | 0.26273 | 222 / 222 | 0.001 | 1.4265 | 2930 |
+
+**Trajectory** (the same 1,024 pairs; JEPA loss stays at 0.010 from step 300 on):
+
+| step | centered top-1, pred / eot | off-mean share, story pred | effective rank, story pred / summary | centered cos, matched | raw cos, shuffled | tune-prefix CE |
+|---|---|---|---|---|---|---|
+| 300 | 0.693 / 0.677 | 0.014 | 211 / 209 | 0.295 | 0.985 | 3.0945 |
+| 800 | 0.976 / 0.974 | 0.021 | 236 / 234 | 0.568 | 0.978 | 2.1864 |
+| 2,000 | 0.975 / 0.972 | 0.051 | 234 / 233 | 0.817 | 0.949 | 1.8415 |
+| 3,000 | 0.974 / 0.972 | 0.077 | 234 / 235 | 0.869 | 0.923 | 1.7414 |
+| 4,000 | 0.971 / 0.973 | 0.103 | 236 / 237 | 0.886 | 0.896 | 1.6828 |
+| 5,000 | 0.966 / 0.967 | 0.110 | 233 / 234 | 0.917 | 0.890 | 1.6414 |
+| 6,000 | 0.963 / 0.963 | 0.117 | 234 / 232 | 0.924 | 0.883 | 1.6051 |
+| 7,000 | 0.954 / 0.956 | 0.148 | 241 / 240 | 0.925 | 0.853 | 1.5753 |
+| 8,000 | 0.953 / 0.955 | 0.176 | 231 / 231 | 0.939 | 0.824 | 1.5508 |
+| 9,000 | 0.959 / 0.960 | 0.185 | 230 / 230 | 0.943 | 0.815 | 1.5273 |
+| 10,000 | 0.959 / 0.958 | 0.186 | 230 / 232 | 0.946 | 0.814 | 1.5054 |
+| 11,000 | 0.959 / 0.959 | 0.245 | 230 / 228 | 0.950 | 0.756 | 1.4889 |
+| 12,000 | 0.959 / 0.958 | 0.269 | 231 / 228 | 0.952 | 0.731 | 1.4695 |
+| 13,000 | 0.958 / 0.958 | 0.237 | 227 / 226 | 0.955 | 0.764 | 1.4524 |
+| 14,000 | 0.953 / 0.955 | 0.270 | 232 / 233 | 0.955 | 0.730 | 1.4409 |
+| 15,000 | 0.956 / 0.956 | 0.271 | 229 / 228 | 0.958 | 0.729 | 1.4273 |
+| 16,000 | 0.957 / 0.957 | 0.290 | 229 / 228 | 0.959 | 0.710 | 1.4192 |
+| 17,000 | 0.954 / 0.953 | 0.296 | 224 / 223 | 0.961 | 0.705 | 1.4140 |
+| 17,217 (final) | 0.957 / 0.959 | 0.263 | 222 / 222 | 0.961 | 0.738 | 1.4134 |
+
+**Retrieval is not evidence of understanding.** TF-IDF on these pairs scores 0.979 centered and binary × IDF 0.986, and VC's final 0.957 / 0.959 is below both. This shows sustained discrimination.
+
+**Cross-entropy.** Full evaluation, final checkpoint:
+
+| | tune | val | tune unseen | val unseen |
+|---|---|---|---|---|
+| E0-paired | 1.3618 | 1.4008 | 1.3755 | 1.4209 |
+| λ = 1 | 1.3530 | 1.3917 | 1.3667 | 1.4120 |
+| stop-gradient | 1.3605 | 1.3998 | 1.3744 | 1.4201 |
+| **VC, w = 0.01** | 1.3674 | 1.4065 | 1.3809 | 1.4265 |
+
+Tune-prefix CE by step (each arm's full-epoch run):
+
+| step | E0-paired | λ = 1 | stop-gradient | VC, w = 0.01 |
+|---|---|---|---|---|
+| 2,000 | 1.8466 | 1.8503 | 1.8546 | 1.8415 |
+| 5,000 | 1.6396 | 1.6352 | 1.6422 | 1.6414 |
+| 10,000 | 1.5015 | 1.4921 | 1.4998 | 1.5054 |
+| 15,000 | 1.4230 | 1.4141 | 1.4194 | 1.4273 |
+| 17,217 | 1.4089 | 1.3990 | 1.4064 | 1.4134 |
+
+**Probes,** layer 4 is the report 008 primary. Gains in nats; `to_end` is R² over position-only (0.4227). "The other 9" are E0-paired, λ = 1 and stop-gradient, seeds 0–2:
+
+| | VC | E0-paired seed 0 | E0-paired mean, sd (3 seeds) | VC − mean | the other 9 full-epoch models |
+|---|---|---|---|---|---|
+| L4 fut_1 | 2.986 | 3.065 | 3.084, 0.047 | -0.098 | 3.050 to 3.138 |
+| L4 fut_4 | 0.624 | 0.673 | 0.687, 0.013 | -0.063 | 0.673 to 0.699 |
+| **L4 fut_8** | 0.221 | 0.244 | 0.256, 0.011 | -0.035 | 0.244 to 0.266 |
+| L4 fut_16 | 0.068 | 0.074 | 0.078, 0.003 | -0.009 | 0.074 to 0.083 |
+| **L4 to_end** | 0.251 | 0.270 | 0.278, 0.007 | -0.027 | 0.267 to 0.288 |
+| L4 returns | 0.183 | 0.188 | 0.188, 0.001 | -0.005 | 0.187 to 0.190 |
+| L4 ending | 0.024 | 0.033 | 0.032, 0.001 | -0.008 | 0.031 to 0.033 |
+| L6 fut_8 | 0.257 | 0.285 | 0.285, 0.001 | -0.029 | 0.280 to 0.288 |
+| L6 to_end | 0.186 | 0.202 | 0.213, 0.012 | -0.027 | 0.191 to 0.226 |
+
+Layer-4 name probes are higher (last_name 0.808, next_name 0.842, against E0-paired 0.665 / 0.661 in seed 0 and a range of 0.665–0.836 for the other 9), but report 008 found an untrained network matches those, so they aren't part of the criterion.
+
+**Contrast set at full epoch** (fixed calibration means, same set as before; TF-IDF ties all 26 exact stories):
+
+| full epoch, seed 0 | embedding, exact 26: centered pred / eot | eot groups: right / wrong / split | who / order / outcome (eot, all 30) | mean abs margin (eot) | likelihood, exact 26 | likelihood groups: right / wrong / split |
+|---|---|---|---|---|---|---|
+| E0-paired | n/a / 0.538 | 1 / 0 / 12 | 0.50 / 0.60 / 0.60 | 0.012 | 0.538 | 4 / 3 / 6 |
+| λ = 1 | 0.500 / 0.500 | 0 / 0 / 13 | 0.50 / 0.50 / 0.50 | 0.011 | 0.423 | 2 / 4 / 7 |
+| stop-gradient | 0.462 / 0.538 | 2 / 1 / 10 | 0.60 / 0.60 / 0.30 | 0.009 | 0.654 | 4 / 0 / 9 |
+| **VC, w = 0.01** | 0.346 / 0.346 | 2 / 6 / 5 | 0.40 / 0.30 / 0.30 | 0.172 | 0.308 | 0 / 5 / 8 |
+
+**Reading.**
+- **The anti-collapse effect lasted a full epoch in this seed.** Final retrieval is 0.957 / 0.959, against 0.076 for E0-paired and 0.068 / 0.003 for λ = 1. It drifted down from 0.976 / 0.974 at step 800 and has sat between 0.953 and 0.960 since step 7,000. There is no collapse like stop-gradient's fall to 0.05 at step 5,000 (seed 0). Effective rank stays between 222 and 241 from step 800 on, against 35 for λ = 1 and 2 for stop-gradient at their final checkpoints.
+- **Concentration falls as training goes on, rather than rising.** Off-mean share grows from 0.05 at step 2,000 to 0.26 at the end, while the centered matched cosine rises to 0.96. λ = 1 ends at 0.00002. The final values still fit the simplified balance from the pilot, under its assumptions: 0.263 × (1 − 0.9615) = 0.0101, against a JEPA loss of 0.0103. Off-mean share isn't smooth (0.296 at step 17,000, then 0.263 at the final step).
+- **CE cost is small but not zero.** Val-unseen CE is 1.4265, which is 0.0056 above seed-0 E0-paired and inside report 008's 0.02 allowance. It's also 0.0017 above the top of E0-paired's three-seed range (1.4122–1.4248), and 0.0146 above seed-0 λ = 1, so VC doesn't keep λ = 1's seed-0 CE advantage. The gap opens during training: VC is ahead of E0-paired by 0.005 at step 2,000 and behind by 0.004 at step 10,000 onward (tune-prefix).
+- **The future-token probes are lower, which is the opposite of what the criterion wants.** At layer 4, fut_8 is 0.221 and to_end +0.251, against E0-paired means of 0.256 and +0.278. Every future-token probe in the table, and `to_end`, is below all nine other full-epoch models, at layers 4 and 6. This is one seed against a 3-seed spread (fut_8 sd 0.011), so it can't meet the 3-seed criterion in either direction, but it isn't a null result. The cause is unknown, and this run can't separate the two penalties.
+- **The answer to "without harming language modeling" is mixed.** Held-out CE is close to baseline. The probe readout of predictive structure is worse.
+- **Contrast set: nothing here supports a structural gain.** On the 26 exact-inventory stories VC is 0.346 on both embedding read-outs and 0.308 on log-likelihood, the lowest accuracy among the seed-0 full-epoch models. Below chance is not established. Sign tests on the reversal groups give 2 right against 6 wrong for embeddings (two-sided p = 0.29) and 0 against 5 for likelihood (p = 0.06), with one seed and a development set.
+- **The log-likelihood candidate control remains unsuccessful.** VC doesn't change that.
+
+**After-the-fact description, not a planned test.** VC's embedding margins are much larger on these pairs than the other arms' (mean absolute centered margin 0.172, against 0.009–0.012). Its chosen candidate also changes with the story in 8 of 13 groups (2 right, 6 wrong) against 0–3 of 13 for the others. By recorded story order, VC's embedding is right on 7 of 10 stories whose order matches the summary and 2 of 16 that oppose it, on both raw and centered scores. That's what a preference for the story's surface order would produce, and it's a sharper version of the pattern likelihood showed. So VC's read-outs appear to carry more story-specific information about these sequences than the comparators do, without that information tracking who did what. The two story sets differ in content, the split wasn't specified in advance, and there's one seed.
+
+**What this establishes** (one seed): VC at w = 0.01 keeps both read-outs discriminating and keeps effective rank high through a full epoch of λ = 1 training, where plain λ = 1 loses them. Held-out CE stays within the 0.02 allowance. **What it doesn't establish:**
+- that this holds across seeds;
+- that the read-outs carry structure beyond word overlap (the contrast set says nothing supports that, and there's still no positive control);
+- whether the probe decrease is real across seeds, or which penalty is responsible;
+- that VC improves any language-modeling measure.
+
+**Next,** as planned: variance-only against decorrelation-only (with the same final probes, CE and contrast scoring), then replicate the informative conditions. The probe decrease is now a second reason to separate the two penalties.
+
+## Single-penalty volume control: plan (2026-11-10)
+
+**Question:** which penalty keeps the read-outs from collapsing, and which, if either, accounts for the lower future-token probes in the combined run?
+
+**Configuration** (`runs/011/run_vol_split.sh`): the full-epoch combined run with one penalty set to zero. Variance-only is `--vol-var 0.01 --vol-tc 0`, decorrelation-only is `--vol-var 0 --vol-tc 0.01`. Both are fresh runs from step 0 with λ = 1, no stop-gradient and seed 0. The unused penalty is still logged at weight 0. Snapshots, trajectory diagnostics, final probes, full CE and contrast scoring through both interfaces match the combined run.
+
+**Reporting.** As before, the headline is the final checkpoint plus the trajectory, not the best snapshot. These are one seed each, compared with the seed-0 combined run; replication of the informative conditions comes after.
+
+## Single-penalty volume control, seed 0 (2026-11-10): neither penalty alone does what the pair does
+
+**Ran:** `runs/011/run_vol_split.sh` as planned; both runs and all their measurements finished. Results are in `reports/010-data/`, under `vol_var0.01_s0_full` and `vol_tc0.01_s0_full`, with `var` or `tc` in the name of each diagnostic, probe and contrast file. One seed each, weight 0.01 each.
+
+**Final checkpoint** (fixed 1,024 held-out tune pairs; chance 0.001). "Both penalties" is the combined run above:
+
+| final checkpoint | centered top-1, pred | centered top-1, eot | off-mean share, story pred | effective rank, story pred / summary | raw cos, matched / shuffled | training L_var / L_tc | val-unseen CE | tune-prefix CE |
+|---|---|---|---|---|---|---|---|---|
+| E0-paired | n/a | 0.076 | 0.06226 | 5 / 6 | 0.9656 / 0.9320 | not computed | 1.4209 | 1.4089 |
+| λ = 1 | 0.068 | 0.003 | 0.00002 | 35 / 32 | 1.0000 / 1.0000 | not computed | 1.4120 | 1.3990 |
+| both penalties | 0.957 | 0.959 | 0.26273 | 222 / 222 | 0.9912 / 0.7381 | 7.32 / 6.42 | 1.4265 | 1.4134 |
+| **variance only** | 0.330 | 0.007 | 0.96684 | 1 / 1 | 0.9980 / 0.0568 | 6.09 / 382.96 | 1.4291 | 1.4162 |
+| **decorrelation only** | 0.626 | 0.614 | 0.00008 | 306 / 306 | 0.9999 / 0.9999 | 15.41 / 6.15 | 1.4202 | 1.4072 |
+
+**Trajectory** (the same pairs; retrieval is centered top-1, rank is the story pred effective rank):
+
+| step | both: pred / eot, rank | variance only: pred / eot, rank | decorrelation only: pred / eot, rank |
+|---|---|---|---|
+| 300 | 0.693 / 0.677, 211 | 0.262 / 0.270, 1 | 0.212 / 0.216, 210 |
+| 800 | 0.976 / 0.974, 236 | 0.432 / 0.405, 1 | 0.460 / 0.455, 249 |
+| 2,000 | 0.975 / 0.972, 234 | 0.510 / 0.520, 1 | 0.496 / 0.493, 274 |
+| 3,000 | 0.974 / 0.972, 234 | 0.322 / 0.009, 1 | 0.575 / 0.566, 282 |
+| 5,000 | 0.966 / 0.967, 233 | 0.266 / 0.009, 1 | 0.589 / 0.576, 290 |
+| 10,000 | 0.959 / 0.958, 230 | 0.301 / 0.006, 1 | 0.578 / 0.587, 300 |
+| 15,000 | 0.956 / 0.956, 229 | 0.323 / 0.011, 1 | 0.607 / 0.619, 305 |
+| 17,217 (final) | 0.957 / 0.959, 222 | 0.330 / 0.007, 1 | 0.626 / 0.614, 306 |
+
+**Probes** (gains in nats; `to_end` is R² over position-only; layer 4 is primary):
+
+| | E0-paired mean, sd (3 seeds) | the 9 non-VC full-epoch models | both penalties | variance only | decorrelation only |
+|---|---|---|---|---|---|
+| L4 fut_1 | 3.084, 0.047 | 3.050 to 3.138 | 2.986 | 3.043 | 3.111 |
+| L4 fut_4 | 0.687, 0.013 | 0.673 to 0.699 | 0.624 | 0.678 | 0.678 |
+| **L4 fut_8** | 0.256, 0.011 | 0.244 to 0.266 | 0.221 | 0.253 | 0.248 |
+| L4 fut_16 | 0.078, 0.003 | 0.074 to 0.083 | 0.068 | 0.079 | 0.074 |
+| **L4 to_end** | 0.278, 0.007 | 0.267 to 0.288 | 0.251 | 0.272 | 0.259 |
+| L6 fut_1 | 3.651, 0.007 | 3.635 to 3.661 | 3.542 | 3.649 | 3.649 |
+| L6 fut_4 | 0.725, 0.003 | 0.718 to 0.732 | 0.673 | 0.715 | 0.716 |
+| L6 fut_8 | 0.285, 0.001 | 0.280 to 0.288 | 0.257 | 0.281 | 0.284 |
+| L6 to_end | 0.213, 0.012 | 0.191 to 0.226 | 0.186 | 0.190 | 0.206 |
+
+**Contrast set at full epoch** (TF-IDF ties all 26 exact stories, as before):
+
+| full epoch, seed 0 | embedding, exact 26: centered pred / eot | eot groups: right / wrong / split | mean abs margin (eot, centered) | eot right on order-matching, opposing stories | likelihood, exact 26 | likelihood groups: right / wrong / split |
+|---|---|---|---|---|---|---|
+| both penalties | 0.346 / 0.346 | 2 / 6 / 5 | 0.1722 | 7/10, 2/16 | 0.308 | 0 / 5 / 8 |
+| **variance only** | 0.423 / 0.500 | 0 / 0 / 13 | 0.0002 | 5/10, 8/16 | 0.538 | 5 / 4 / 4 |
+| **decorrelation only** | 0.500 / 0.462 | 2 / 3 / 8 | 0.0282 | 6/10, 6/16 | 0.500 | 3 / 3 / 7 |
+
+**Reading.**
+- **Variance only collapses to one dimension.** Final retrieval is 0.330 / 0.007, and effective rank is 1 from step 300 on. Its L_tc is 382.96, against a maximum of 383 (d − 1) if every pair of coordinates is perfectly correlated, so the coordinates move together along essentially one line. Off-mean share is 0.97, so this penalty does what it literally asks: each coordinate has variance. That doesn't prevent dimensional collapse. Its eot retrieval fell from 0.520 at step 2,000 to 0.009 at step 3,000.
+- **Decorrelation only keeps the rank but not the scale.** Effective rank is 306, the highest of any arm, and retrieval climbs, with small dips, to 0.626 / 0.614. That beats both final stop-gradient read-outs in seed 0 (0.452 / 0.341), with no collapse at any sampled step. But off-mean share is 0.00008, close to λ = 1's 0.00002, and raw cosine is 0.9999 for matched and shuffled alike.
+- **The two together give something neither gives alone.** Only the combined run has both a high off-mean share (0.26) and a high rank (222), and only it reaches retrieval of 0.96. **Corrected after review:** these ablations do test the two-term prediction, preliminarily. Variance alone permits redundant dimensions, and decorrelation alone permits tiny variation around a common mean. That's evidence consistent with the two-term account, at one weight and one seed, and not proof of its generality.
+- **The retrieval caveat still applies.** TF-IDF is at 0.979 on these pairs and binary × IDF at 0.986. The comparison above is about geometry and discrimination, not understanding.
+- **CE (val-unseen; corrected after review to use the matching baseline).** Every penalty arm includes JEPA, so seed-0 ordinary JEPA (1.4120) is the matching baseline. Against it, decorrelation only is +0.0082, both +0.0146 and variance only +0.0171. Against seed-0 E0-paired (1.4209; three-seed range 1.4122–1.4248), they are −0.0007, +0.0056 and +0.0082. So all three give up ordinary JEPA's seed-0 CE advantage, decorrelation only costs least, and all are inside the 0.02 allowance against E0-paired. The interaction (below) is −0.011, meaning the pair costs less than the two penalties' separate costs added up.
+- **Probe decrease, corrected after review.** All four penalty conditions include JEPA, so the baseline is seed-0 ordinary JEPA, and the interaction for each metric is both − variance only − decorrelation only + ordinary JEPA. My earlier comparison of each penalty's drop against the E0-paired mean didn't isolate this.
+
+| | ordinary JEPA | both | variance only | decorrelation only | both − JEPA | variance − JEPA | decorrelation − JEPA | interaction |
+|---|---|---|---|---|---|---|---|---|
+| L4 fut_1 | 3.077 | 2.986 | 3.043 | 3.111 | -0.091 | -0.034 | +0.033 | -0.091 |
+| L4 fut_4 | 0.676 | 0.624 | 0.678 | 0.678 | -0.053 | +0.001 | +0.001 | -0.055 |
+| **L4 fut_8** | 0.250 | 0.221 | 0.253 | 0.248 | -0.029 | +0.004 | -0.001 | -0.031 |
+| L4 fut_16 | 0.075 | 0.068 | 0.079 | 0.074 | -0.006 | +0.004 | -0.000 | -0.010 |
+| **L4 to_end** | 0.275 | 0.251 | 0.272 | 0.259 | -0.024 | -0.003 | -0.016 | -0.006 |
+| L6 fut_1 | 3.661 | 3.542 | 3.649 | 3.649 | -0.119 | -0.012 | -0.012 | -0.094 |
+| L6 fut_4 | 0.720 | 0.673 | 0.715 | 0.716 | -0.046 | -0.005 | -0.004 | -0.038 |
+| L6 fut_8 | 0.284 | 0.257 | 0.281 | 0.284 | -0.027 | -0.003 | -0.000 | -0.024 |
+| L6 to_end | 0.196 | 0.186 | 0.190 | 0.206 | -0.010 | -0.006 | +0.010 | -0.014 |
+
+  At fut_1 through fut_16, neither penalty moves layer 4 much on its own, except variance only at fut_1 (−0.034) and decorrelation only at fut_1 (+0.033), while the pair is lower, so the decrease is interaction-like there (L4 fut_8 interaction −0.031). `to_end` differs: at layer 4, most of the pair's −0.024 is already present with decorrelation only (−0.016), and the interaction is −0.006. So "neither penalty alone" holds for the future-token probes but not for layer-4 `to_end`. An interaction sums the noise of four runs: with a single-run fut_8 sd of 0.011 (E0-paired seeds), its sd is about 0.022, so −0.031 is about 1.4 sd. One seed doesn't establish it.
+- **Contrast set: no arm is above chance.** Embedding accuracy on the 26 exact-inventory stories is 0.423 / 0.500 (variance) and 0.500 / 0.462 (decorrelation), against 0.346 / 0.346 (both). Likelihood is 0.538 and 0.500, against 0.308. The likelihood control still hasn't succeeded. The large margins and the surface-order pattern (after the fact, as before) show up only for the pair: mean absolute margin is 0.172, against 0.0002 and 0.028, and on the eot read-out neither single penalty shows the 7/10 against 2/16 split.
+
+**What this establishes** (one seed, one weight): variance alone doesn't prevent dimensional collapse here, decorrelation alone doesn't prevent concentration, and only the pair avoids both at w = 0.01 while also giving high retrieval. **What it doesn't:**
+- that any of these results hold across seeds or weights;
+- that the probe interaction is real, since it rests on one seed per condition;
+- anything about structure beyond word overlap.
+
+**Gradient norms** (from the per-50-step training logs; the norm is the pre-clip value, clip at 1.0). This is sampled, not a per-step count. Median is 0.41–0.43 in all five runs (E0-paired, ordinary JEPA, both, variance only, decorrelation only). The norm exceeded 1.0 in at most 2 of 344 sampled steps, all within the first 2,000, so in seed 0 the penalties don't appear to work through gradient clipping.
+
+**Next.** Replicate the pair and decorrelation only. Variance only isn't needed for choosing a method, but it's one dramatic seed, so it would need replicating too if the claim becomes that both components are necessary.
+
+## Volume-control replication, seeds 1 and 2: plan (2026-11-10)
+
+**Question:** does the pair's extra retrieval come with a reproducible probe cost, and is decorrelation only the better compromise?
+
+**Configuration** (`runs/011/run_vol_replicate.sh`): both penalties and decorrelation only, weight 0.01, on seeds 1 and 2. Everything else matches the seed-0 runs. Comparators are the matching-seed E0-paired and ordinary-JEPA runs already saved.
+
+**Reported, in this order:**
+1. Final CE and the layer-4 fut_8 and to_end probes, including the interaction against ordinary JEPA where variance only exists (seed 0).
+2. Final retrieval and its trajectory.
+3. Off-mean share and effective rank, kept separate.
+4. Gradient norms from the logs (sampled every 50 steps, with no per-step clipping count).
+
+Variance only isn't run on these seeds, so the interaction stays a seed-0 quantity unless it's replicated later.
+
 ## Planned experiment: JEPA with a distance-based auxiliary loss (2026-11-09)
 
 **Status:** proposed; no implementation or training yet. This is a new objective, not a reproduction of LLM-JEPA. Start with a small controlled pilot; collect longer runs and additional seeds only if the result warrants them. Keep this separate from the existing cosine-plus-VC experiment.

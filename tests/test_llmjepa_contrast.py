@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-from llmjepa_contrast import cosines, mini_stream, summarize
+from llmjepa_contrast import candidate_ids, continuation_logprob, cosines, mini_stream, summarize
 
 
 class Tok:
@@ -52,6 +52,38 @@ def test_identical_candidates_tie_exactly():
     P, Q = torch.rand(2, 8), torch.rand(1, 8).repeat(2, 1)
     c, w = cosines(P, Q)
     assert (c - w).eq(0).all()
+
+
+def test_every_margin_is_kept():
+    r = result([1.0, -1.0, 0.0, 2.0])
+    assert r["margins"] == {"Aa": 1.0, "Ab": -1.0, "Ba": 0.0, "Bb": 2.0}
+
+
+class Successor(torch.nn.Module):
+    """Predicts token x + 1 at every position."""
+
+    def __init__(self):
+        super().__init__()
+        self.p = torch.nn.Parameter(torch.zeros(1))
+
+    def forward(self, x):
+        return (-20 * torch.ones(*x.shape, 16)).scatter(2, (x + 1)[..., None], 20.0)
+
+
+def test_continuation_scores_only_the_candidate_with_the_right_alignment():
+    m = Successor()
+    assert abs(continuation_logprob(m, [1, 2], [3, 4, 5])) < 1e-9  # every candidate token is predicted
+    assert abs(continuation_logprob(m, [9, 8, 2], [3])) < 1e-9     # the context's own tokens aren't scored
+    assert continuation_logprob(m, [1, 2], [3, 9, 5]) < -35        # one wrong token, then 9's own successor misses too
+    assert continuation_logprob(m, [1, 2], [2]) < -35              # off by one would score this as right
+
+
+def test_candidate_ids_end_at_eot_and_drop_the_shared_prefix():
+    class T:
+        def encode(self, text):
+            ids = {"\nSummary:": [7, 8], "\nSummary: x y": [7, 8, 3, 4]}[text]
+            return type("E", (), {"ids": ids})()
+    assert candidate_ids("x y", T()) == [3, 4, 0]
 
 
 def test_mini_stream_layout():
