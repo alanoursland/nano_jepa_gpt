@@ -892,6 +892,91 @@ Layer-4 name probes are higher (last_name 0.808, next_name 0.842, against E0-pai
 
 Variance only isn't run on these seeds, so the interaction stays a seed-0 quantity unless it's replicated later.
 
+## Volume-control replication, seeds 1 and 2 (2026-11-10): the pair's probe cost reproduces; decorrelation only keeps fut_8 but not to_end
+
+**Ran:** `runs/011/run_vol_replicate.sh` as planned; all four runs and their measurements finished. Results are in `reports/010-data/` (`vol_w0.01_s{1,2}_full`, `vol_tc0.01_s{1,2}_full`, with the matching diagnostic, probe and contrast files). Seed 0 is the runs above. "±" is the standard error over the three seed-matched differences (2 degrees of freedom), and "(mixed)" marks a difference whose sign isn't the same in all three seeds.
+
+**1. Final CE and probes** (val-unseen CE; probe gains in nats; `to_end` is R² over position-only):
+
+| seed | arm | val-unseen CE | **L4 fut_8** | **L4 to_end** | L4 fut_4 | L6 fut_8 |
+|---|---|---|---|---|---|---|
+| 0 | E0-paired | 1.4209 | 0.244 | +0.270 | 0.673 | 0.285 |
+| 0 | ordinary JEPA | 1.4120 | 0.250 | +0.275 | 0.676 | 0.284 |
+| 0 | both penalties | 1.4265 | 0.221 | +0.251 | 0.624 | 0.257 |
+| 0 | decorrelation only | 1.4202 | 0.248 | +0.259 | 0.678 | 0.284 |
+| 1 | E0-paired | 1.4122 | 0.262 | +0.279 | 0.697 | 0.286 |
+| 1 | ordinary JEPA | 1.4163 | 0.260 | +0.280 | 0.692 | 0.285 |
+| 1 | both penalties | 1.4287 | 0.227 | +0.249 | 0.625 | 0.263 |
+| 1 | decorrelation only | 1.4269 | 0.265 | +0.254 | 0.691 | 0.284 |
+| 2 | E0-paired | 1.4248 | 0.262 | +0.283 | 0.691 | 0.286 |
+| 2 | ordinary JEPA | 1.4155 | 0.266 | +0.277 | 0.699 | 0.280 |
+| 2 | both penalties | 1.4251 | 0.246 | +0.259 | 0.657 | 0.263 |
+| 2 | decorrelation only | 1.4213 | 0.261 | +0.266 | 0.696 | 0.286 |
+
+| difference, seed-matched | val-unseen CE | **L4 fut_8** | **L4 to_end** | L4 fut_4 | L6 fut_8 | centered top-1, pred | centered top-1, eot |
+|---|---|---|---|---|---|---|---|
+| both − ordinary JEPA | +0.0122 ± 0.0015 | -0.027 ± 0.004 | -0.024 ± 0.004 | -0.054 ± 0.008 | -0.022 ± 0.003 | +0.892 ± 0.014 | +0.905 ± 0.032 |
+| decorrelation − ordinary JEPA | +0.0082 ± 0.0014 | -0.000 ± 0.003 (mixed) | -0.017 ± 0.004 | -0.001 ± 0.001 (mixed) | +0.002 ± 0.002 (mixed) | +0.571 ± 0.028 | +0.630 ± 0.014 |
+| both − decorrelation | +0.0040 ± 0.0013 | -0.027 ± 0.007 | -0.007 ± 0.001 | -0.053 ± 0.008 | -0.024 ± 0.002 | +0.321 ± 0.014 | +0.276 ± 0.046 |
+| both − E0-paired | +0.0075 ± 0.0048 | -0.025 ± 0.005 | -0.025 ± 0.003 | -0.051 ± 0.011 | -0.025 ± 0.002 | +0.853 ± 0.014 | +0.796 ± 0.048 |
+| decorrelation − E0-paired | +0.0035 ± 0.0057 (mixed) | +0.002 ± 0.002 (mixed) | -0.018 ± 0.004 | +0.002 ± 0.004 (mixed) | -0.001 ± 0.001 (mixed) | +0.532 ± 0.015 | +0.520 ± 0.013 |
+
+**2. Retrieval trajectory** (fixed 1,024 held-out tune pairs, centered top-1, pred / eot):
+
+| step | both, s0 | both, s1 | both, s2 | decorrelation, s0 | decorrelation, s1 | decorrelation, s2 |
+|---|---|---|---|---|---|---|
+| 300 | 0.69 / 0.68 | 0.68 / 0.68 | 0.70 / 0.69 | 0.21 / 0.22 | 0.27 / 0.29 | 0.29 / 0.28 |
+| 800 | 0.98 / 0.97 | 0.96 / 0.96 | 0.96 / 0.96 | 0.46 / 0.46 | 0.41 / 0.40 | 0.42 / 0.40 |
+| 2,000 | 0.97 / 0.97 | 0.98 / 0.97 | 0.97 / 0.97 | 0.50 / 0.49 | 0.54 / 0.54 | 0.50 / 0.50 |
+| 5,000 | 0.97 / 0.97 | 0.96 / 0.96 | 0.96 / 0.93 | 0.59 / 0.58 | 0.57 / 0.56 | 0.52 / 0.52 |
+| 10,000 | 0.96 / 0.96 | 0.95 / 0.90 | 0.95 / 0.92 | 0.58 / 0.59 | 0.61 / 0.62 | 0.58 / 0.57 |
+| 15,000 | 0.96 / 0.96 | 0.95 / 0.84 | 0.96 / 0.92 | 0.61 / 0.62 | 0.67 / 0.66 | 0.63 / 0.63 |
+| 17,217 (final) | 0.96 / 0.96 | 0.96 / 0.85 | 0.96 / 0.92 | 0.63 / 0.61 | 0.67 / 0.66 | 0.62 / 0.62 |
+
+**3. Geometry and 4. gradient norms at the final checkpoint** (gradient norms are the pre-clip values from the per-50-step log lines, with clipping at 1.0; there's no per-step count):
+
+| seed | arm | centered top-1, pred / eot | off-mean share, story pred | effective rank, story pred / summary | gnorm median, max; samples > 1.0 (of 344) | `train_s` |
+|---|---|---|---|---|---|---|
+| 0 | E0-paired | n/a / 0.076 | 0.06226 | 5 / 6 | 0.41, 1.16; 2 | 1421 |
+| 0 | ordinary JEPA | 0.068 / 0.003 | 0.00002 | 35 / 32 | 0.41, 0.98; 0 | 2890 |
+| 0 | both penalties | 0.957 / 0.959 | 0.26273 | 222 / 222 | 0.43, 1.08; 2 | 2930 |
+| 0 | decorrelation only | 0.626 / 0.614 | 0.00008 | 306 / 306 | 0.42, 1.04; 2 | 2971 |
+| 1 | E0-paired | n/a / 0.135 | 0.06986 | 4 / 5 | 0.41, 0.80; 0 | 1413 |
+| 1 | ordinary JEPA | 0.040 / 0.006 | 0.00002 | 30 / 21 | 0.41, 0.93; 0 | 2882 |
+| 1 | both penalties | 0.958 / 0.852 | 0.28554 | 221 / 220 | 0.43, 1.27; 1 | 3010 |
+| 1 | decorrelation only | 0.665 / 0.662 | 0.00013 | 306 / 307 | 0.43, 1.08; 1 | 3146 |
+| 2 | E0-paired | n/a / 0.128 | 0.06620 | 4 / 4 | 0.42, 1.01; 1 | 1404 |
+| 2 | ordinary JEPA | 0.092 / 0.002 | 0.00002 | 31 / 28 | 0.42, 1.07; 1 | 2882 |
+| 2 | both penalties | 0.961 / 0.916 | 0.27657 | 232 / 233 | 0.43, 1.25; 1 | 3042 |
+| 2 | decorrelation only | 0.621 / 0.623 | 0.00015 | 305 / 306 | 0.42, 1.04; 2 | 2978 |
+
+**Contrast set** (TF-IDF ties all 26 exact stories in every seed):
+
+| seed | arm | embedding, exact 26: centered pred / eot | eot groups: right / wrong / split | likelihood, exact 26 | likelihood groups |
+|---|---|---|---|---|---|
+| 0 | both penalties | 0.346 / 0.346 | 2 / 6 / 5 | 0.308 | 0 / 5 / 8 |
+| 0 | decorrelation only | 0.500 / 0.462 | 2 / 3 / 8 | 0.500 | 3 / 3 / 7 |
+| 1 | both penalties | 0.385 / 0.423 | 3 / 5 / 5 | 0.385 | 2 / 5 / 6 |
+| 1 | decorrelation only | 0.423 / 0.538 | 3 / 2 / 8 | 0.423 | 2 / 4 / 7 |
+| 2 | both penalties | 0.500 / 0.423 | 3 / 5 / 5 | 0.500 | 2 / 2 / 9 |
+| 2 | decorrelation only | 0.538 / 0.538 | 2 / 1 / 10 | 0.538 | 4 / 3 / 6 |
+
+**Reading.**
+- **The pair's extra retrieval comes with a reproducible probe cost.** Against matching-seed ordinary JEPA, layer-4 fut_8 is −0.027 ± 0.004 and to_end −0.024 ± 0.004, both negative in every seed. Layer-4 fut_4 (−0.054) and layer-6 fut_8 (−0.022) go the same way. Against E0-paired, fut_8 is −0.025 and to_end −0.025, the wrong direction for the report 008 criterion.
+- **Decorrelation only keeps fut_8 but not to_end.** Against ordinary JEPA, fut_8 is −0.000 ± 0.003 (mixed sign), fut_4 and layer-6 fut_8 are unchanged, but layer-4 to_end is −0.017 ± 0.004 and negative in every seed. So most of the pair's to_end cost is already present with decorrelation only, while its future-token cost isn't, as seed 0 suggested. Against E0-paired, decorrelation only is +0.002 on fut_8 (not resolved) and −0.018 on to_end. Neither arm meets the criterion.
+- **CE.** Against ordinary JEPA, the pair costs +0.012 ± 0.0015 and decorrelation only +0.008 ± 0.0014, both in every seed. The pair costs 0.004 ± 0.001 more than decorrelation only. Against E0-paired, the differences are +0.008 and +0.004, with mixed signs for decorrelation only; seed 1's E0-paired is the lowest of the three. Every run is inside the 0.02 allowance.
+- **Retrieval.** The pair's pred read-out ends at 0.957–0.961 in every seed. Its eot (no-`[PRED]`) read-out doesn't hold as well in the new seeds: 0.959, 0.852 and 0.916 at the end, after 0.97 in all three seeds at step 2,000. Seed 0's stable eot read-out was the best case. Decorrelation only climbs in every seed, to 0.62–0.67 on both read-outs. Lexical retrieval on the same pairs is 0.98–0.99, so this is discrimination, not understanding.
+- **Geometry reproduces exactly.** The pair: off-mean share 0.26–0.29, effective rank 221–232. Decorrelation only: off-mean share 0.0001–0.0002, effective rank 305–306. Ordinary JEPA: 0.00002 or less, rank 30–35.
+- **Gradient norms don't separate the arms.** Medians are 0.41–0.43 in every run, and at most 2 of 344 sampled steps exceed the clip in any run, including the E0-paired and ordinary JEPA runs. Clipping doesn't look like part of the explanation, within what sampling can show.
+- **Contrast set: no arm or seed is above chance.** Embedding accuracy is 0.35–0.54, and likelihood 0.31–0.54. Description only: the pair's eot read-out has more groups both wrong than both right in all three seeds (6 against 2, 5 against 3, 5 against 3). These are the same 13 groups each time, so the seeds aren't independent evidence.
+
+**The decision this replication was for.**
+- **Does the pair's extra retrieval come with a reproducible probe cost?** Yes: about −0.027 on fut_8 and −0.024 on to_end against ordinary JEPA, in all three seeds, plus 0.004 more CE than decorrelation only.
+- **Is decorrelation only the better compromise?** It gives up about a third of the pair's retrieval (0.62–0.67 against 0.85–0.96) and doesn't fix concentration. In exchange, it keeps the future-token probes at the ordinary-JEPA level and costs less CE. It still loses to_end, so it's a better compromise but not free.
+- **Neither arm improves the representation by report 008's criterion.** Both reduce to_end, and the pair also reduces the future-token probes.
+
+**What's still open:** whether these trade-offs move with the weight (only 0.01 was run); whether variance only's collapse replicates (needed if the claim is that both components are necessary); and what the retained discrimination encodes beyond word overlap, since no positive control exists on the contrast set.
+
 ## Planned experiment: JEPA with a distance-based auxiliary loss (2026-11-09)
 
 **Status:** proposed; no implementation or training yet. This is a new objective, not a reproduction of LLM-JEPA. Start with a small controlled pilot; collect longer runs and additional seeds only if the result warrants them. Keep this separate from the existing cosine-plus-VC experiment.
