@@ -38,12 +38,13 @@ import torch.nn.functional as F
 
 import data
 from baselines import env_info, per_byte
+from distjepa import FutureJEPA, sample_future_pairs
 from gpt import GPT, GPTConfig, stream_ce
 from llmjepa import PredTokens, batch_views, eligible_pairs, llmjepa_loss, volume_terms
 from nextlat import LatentDynamics, mtp_loss, nextlat_losses
 
 V = 4096
-AUX_TERMS = {"nextlat": ("next_h", "kl"), "mtp": ("mtp_ce",), "llmjepa": ("jepa",)}
+AUX_TERMS = {"nextlat": ("next_h", "kl"), "mtp": ("mtp_ce",), "llmjepa": ("jepa",), "distjepa": ("dj_align", "dj_var", "dj_tc")}
 
 
 def lr_at(step, args, total):
@@ -89,15 +90,21 @@ def main():
     ap.add_argument("--no-final-eval", action="store_true")
     ap.add_argument("--deterministic", action="store_true")
     ap.add_argument("--run-dir", default="007", help="output folder under runs/")
-    ap.add_argument("--aux", choices=["none", "nextlat", "mtp", "llmjepa"], default="none")
+    ap.add_argument("--aux", choices=["none", "nextlat", "mtp", "llmjepa", "distjepa"], default="none")
     ap.add_argument("--data", choices=["stories", "paired"], default="stories", help="fit stream (paired: report 010)")
     ap.add_argument("--jepa-k", type=int, default=2, help="llmjepa: number of [PRED] tokens")
     ap.add_argument("--jepa-batch", type=int, default=64, help="llmjepa: story-summary pairs per step")
     ap.add_argument("--jepa-sg", action="store_true", help="llmjepa: stop-gradient on the summary embedding")
     ap.add_argument("--jepa-read", choices=["end", "last"], default="end",
                     help="llmjepa: read at a closing EOT after each view (authors' code) or at the last [PRED] / summary token")
-    ap.add_argument("--vol-var", type=float, default=0.0, help="llmjepa: weight of the variance penalty (volume control)")
-    ap.add_argument("--vol-tc", type=float, default=0.0, help="llmjepa: weight of the decorrelation penalty (volume control)")
+    ap.add_argument("--vol-var", type=float, default=0.0, help="volume control: weight of variance / marginal-entropy term")
+    ap.add_argument("--vol-tc", type=float, default=0.0, help="volume control: weight of decorrelation / sharpness term")
+    ap.add_argument("--dj-head", choices=["dist_bern", "dist_cat", "cosine"], default="dist_bern", help="distjepa: head type")
+    ap.add_argument("--dj-proto", type=int, default=128, help="distjepa: number of prototypes / projection dims")
+    ap.add_argument("--dj-horizon", type=int, default=8, help="distjepa: future token offset W")
+    ap.add_argument("--dj-per-seq", type=int, default=16, help="distjepa: sampled same-story pairs per sequence")
+    ap.add_argument("--dj-tau", type=float, default=0.05, help="distjepa: distance temperature")
+    ap.add_argument("--dj-beta", type=float, default=1.9, help="distjepa: initial squared-distance radius (dist_bern)")
     ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
     ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
@@ -106,8 +113,8 @@ def main():
     args = ap.parse_args()
     lam_kl = args.lam if args.lam_kl is None else args.lam_kl
     use_vol = bool(args.vol_var or args.vol_tc)
-    assert args.aux == "llmjepa" or not use_vol, "volume control applies to the llmjepa term"
-    aux_terms = AUX_TERMS.get(args.aux, ()) + (("vol_var", "vol_tc") if use_vol else ())
+    assert args.aux in ("llmjepa", "distjepa") or not use_vol, "volume control applies to llmjepa or distjepa"
+    aux_terms = AUX_TERMS.get(args.aux, ()) + (("vol_var", "vol_tc") if (args.aux == "llmjepa" and use_vol) else ())
 
     dev = args.device
     run_dir = Path(__file__).resolve().parent / "runs" / args.run_dir
@@ -141,9 +148,13 @@ def main():
         dyn = LatentDynamics(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3), with_token=False).to(dev)
     elif args.aux == "llmjepa":
         dyn = PredTokens(args.d_model, args.jepa_k).to(dev)
+    elif args.aux == "distjepa":
+        dyn = FutureJEPA(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3),
+                         head_type=args.dj_head, n_proto=args.dj_proto, tau=args.dj_tau, init_beta=args.dj_beta).to(dev)
     opt = make_optimizer(model, args, dyn)
     rng = np.random.default_rng(args.seed)
     jrng = np.random.default_rng(args.seed + 10_000)  # llmjepa pairs; separate so CE batches match --data paired
+    dj_gen = torch.Generator(device=dev).manual_seed(args.seed + 20_000)  # distjepa pair positions; separate from CE RNG
     step, train_s, wall_prev, hist = 0, 0.0, 0.0, []
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=dev)
@@ -198,6 +209,10 @@ def main():
                     l_h, l_kl = nextlat_losses(model, dyn, tok[:, :-1], logits, h, args.horizon)
                 elif args.aux == "mtp":
                     l_h, l_kl = mtp_loss(model, dyn, tok, h, args.mtp_k), torch.zeros((), device=dev)
+                elif args.aux == "distjepa":
+                    hc, ht = sample_future_pairs(tok[:, :-1], h, args.dj_horizon, args.dj_per_seq, generator=dj_gen)
+                    l_h, l_var, l_tc = dyn.losses(hc, ht)
+                    l_kl = torch.zeros((), device=dev)
                 else:  # llmjepa
                     S, ls, M, lm = batch_views(fit, pairs, jepa_rows[jrng.integers(len(jepa_rows), size=args.jepa_batch)], args.jepa_k, jepa_end)
                     S, M = (torch.from_numpy(x).to(dev) for x in (S, M))
@@ -221,7 +236,10 @@ def main():
         li = ce.item()  # train_ema tracks CE only, comparable with E0
         run_loss = li if run_loss is None else 0.98 * run_loss + 0.02 * li
         if dyn is not None:
-            ai = (l_h.item(), l_kl.item())[:len(AUX_TERMS[args.aux])] + ((l_var.item(), l_tc.item()) if use_vol else ())
+            if args.aux == "distjepa":
+                ai = (l_h.item(), l_var.item(), l_tc.item())
+            else:
+                ai = (l_h.item(), l_kl.item())[:len(AUX_TERMS[args.aux])] + ((l_var.item(), l_tc.item()) if use_vol else ())
             run_aux = ai if run_aux is None else tuple(0.98 * a + 0.02 * b for a, b in zip(run_aux, ai))
         if step % 50 == 0:
             aux_s = "".join(f"{n} {v:.4f} " for n, v in zip(aux_terms, run_aux)) if run_aux else ""
