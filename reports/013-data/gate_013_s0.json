@@ -1,0 +1,18 @@
+{
+ "dj_cat_rms": {
+  "passed": true,
+  "val_unseen_ce": 1.3791688597711684,
+  "delta_vs_e0": -0.006431140228831511,
+  "eff_rank_tgt_fp64": 116.62533018603146,
+  "lnf_weight_rms": 2.093914747238159,
+  "aux_to_ce_grad_ratio": 0.12530278970014666
+ },
+ "dj_bern_rms": {
+  "passed": true,
+  "val_unseen_ce": 1.3883645696127653,
+  "delta_vs_e0": 0.0027645696127653885,
+  "eff_rank_tgt_fp64": 124.40118519183359,
+  "lnf_weight_rms": 2.0950212478637695,
+  "aux_to_ce_grad_ratio": 0.09695317526761617
+ }
+}

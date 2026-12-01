@@ -89,6 +89,7 @@ def future_head_diag(model, ck, vu, dev, n_pairs=1024):
         n_proto=args["dj_proto"],
         tau=args["dj_tau"],
         init_beta=args["dj_beta"],
+        norm_mode=args.get("dj_norm", "none"),
     ).to(dev).eval()
     dyn.load_state_dict(ck["aux"])
     horizon = args["dj_horizon"]
@@ -170,11 +171,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", nargs="+", required=True, help="checkpoint names in runs/012, or dir:name (e.g. 007:d384_l6)")
     ap.add_argument("--out", default="eval_012")
+    ap.add_argument("--out-dir", default="012", help="output folder under runs/ (default 012)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
     dev = args.device
     torch.backends.cuda.matmul.allow_tf32 = False
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = ROOT / "runs" / args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     from tokenizers import Tokenizer
     bpe = Tokenizer.from_file(str(data.tok_dir(V) / "tokenizer.json"))
@@ -260,10 +263,10 @@ def main():
                   f"shuf={head_diag['align_shuffled']:.4f}) ret1={head_diag['retrieval_centered_top1']:.3f} "
                   f"erank={head_diag['eff_rank_tgt_fp64']:.1f}", flush=True)
         del m
-        (OUT_DIR / f"{args.out}.json").write_text(json.dumps(out, indent=1, default=float))
+        (out_dir / f"{args.out}.json").write_text(json.dumps(out, indent=1, default=float))
 
     out["elapsed_s"] = round(time.perf_counter() - t0, 1)
-    path = OUT_DIR / f"{args.out}.json"
+    path = out_dir / f"{args.out}.json"
     path.write_text(json.dumps(out, indent=1, default=float))
     print("wrote", path, "in", out["elapsed_s"], "s", flush=True)
 

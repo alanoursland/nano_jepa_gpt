@@ -105,6 +105,8 @@ def main():
     ap.add_argument("--dj-per-seq", type=int, default=16, help="distjepa: sampled same-story pairs per sequence")
     ap.add_argument("--dj-tau", type=float, default=0.05, help="distjepa: distance temperature")
     ap.add_argument("--dj-beta", type=float, default=1.9, help="distjepa: initial squared-distance radius (dist_bern)")
+    ap.add_argument("--dj-norm", choices=["none", "rms_z", "rms"], default="none",
+                    help="distjepa: RMS normalization inside DistHead (report 013)")
     ap.add_argument("--mtp-k", type=int, default=2, help="mtp control: predict token t + k from h_t")
     ap.add_argument("--lam", type=float, default=1.0, help="NextLat: weight of both aux terms (paper: 1 and 1); mtp: weight of its CE")
     ap.add_argument("--lam-kl", type=float, default=None, help="NextLat: KL weight, if different from --lam")
@@ -150,7 +152,8 @@ def main():
         dyn = PredTokens(args.d_model, args.jepa_k).to(dev)
     elif args.aux == "distjepa":
         dyn = FutureJEPA(args.d_model, args.dyn_hidden or round(8 * args.d_model / 3),
-                         head_type=args.dj_head, n_proto=args.dj_proto, tau=args.dj_tau, init_beta=args.dj_beta).to(dev)
+                         head_type=args.dj_head, n_proto=args.dj_proto, tau=args.dj_tau,
+                         init_beta=args.dj_beta, norm_mode=args.dj_norm).to(dev)
     opt = make_optimizer(model, args, dyn)
     rng = np.random.default_rng(args.seed)
     jrng = np.random.default_rng(args.seed + 10_000)  # llmjepa pairs; separate so CE batches match --data paired

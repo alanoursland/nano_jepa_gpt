@@ -123,3 +123,38 @@ def test_float32_under_bf16_autocast():
         cast = fj.losses(hc, ht)
     for a, b in zip(plain, cast):
         assert a.dtype == torch.float32 and torch.allclose(a, b, atol=1e-4)
+
+
+def test_rms_norm_decouples_radial_scale_gradient():
+    torch.manual_seed(0)
+    for norm_mode in ("rms_z", "rms"):
+        for mode in ("bernoulli", "categorical"):
+            head = DistHead(d_model=16, n_proto=8, tau=0.05, mode=mode, norm_mode=norm_mode)
+            z = torch.randn(16, 16)
+            c = torch.tensor(3.5, requires_grad=True)
+            d_scaled = head.distances(c * z)
+            d_base = head.distances(z)
+            assert torch.allclose(d_scaled, d_base, atol=1e-5)
+            d_scaled.sum().backward()
+            assert abs(c.grad.item()) < 1e-5  # zero radial gradient into ln_f scale
+
+
+def test_rms_norm_bounds_distances_and_blocks_mu_juicing():
+    torch.manual_seed(0)
+    head = DistHead(d_model=16, n_proto=8, tau=0.05, mode="categorical", norm_mode="rms")
+    z = 10.0 * torch.randn(32, 16)
+    d1 = head.distances(z)
+    assert d1.min().item() >= -1e-6 and d1.max().item() <= 4.0 + 1e-5
+    with torch.no_grad():
+        head.mu.mul_(7.5)
+    d2 = head.distances(z)
+    assert torch.allclose(d1, d2, atol=1e-5)
+
+
+def test_rms_norm_keeps_exact_parameter_match_with_cosine():
+    d, h, k = 384, 1024, 128
+    p_cos = sum(p.numel() for p in FutureJEPA(d, h, "cosine", k).parameters())
+    for norm_mode in ("none", "rms_z", "rms"):
+        for ht in ("dist_bern", "dist_cat"):
+            p_dist = sum(p.numel() for p in FutureJEPA(d, h, ht, k, norm_mode=norm_mode).parameters())
+            assert p_dist == p_cos

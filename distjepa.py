@@ -112,19 +112,30 @@ def sphere_volume_terms(z, eps=1e-12):
         return -torch.log(var + eps).mean(), off.pow(2).sum() / u.shape[1]
 
 
+def _rms_norm(x, eps=1e-8):
+    """Parameter-free RMS normalization: mean(x^2, dim=-1) == 1 (||x||^2 / d == 1)."""
+    return x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + eps)
+
+
 class DistHead(nn.Module):
     """Shared Mahalanobis prototype head (isotropic Sigma = d * I, learned prototypes mu).
 
     Parameters: mu (K, d) and beta (K,) -> K * (d + 1) total.
+    norm_mode:
+      - "none":  raw z and mu (report 012)
+      - "rms_z": RMS-normalize z only (decouples ln_f scale while keeping free prototype radii)
+      - "rms":   RMS-normalize both z and mu (D_j in [0, 4], strictly prevents radial scale juicing)
     """
 
-    def __init__(self, d_model, n_proto=128, tau=0.05, mode="bernoulli", init_beta=1.9):
+    def __init__(self, d_model, n_proto=128, tau=0.05, mode="bernoulli", init_beta=1.9, norm_mode="none"):
         super().__init__()
         assert mode in ("bernoulli", "categorical")
+        assert norm_mode in ("none", "rms_z", "rms")
         self.d_model = d_model
         self.n_proto = n_proto
         self.tau = tau
         self.mode = mode
+        self.norm_mode = norm_mode
         # Initialize prototypes with unit RMS (matching ln_f output scale)
         mu = torch.randn(n_proto, d_model)
         mu = mu / mu.pow(2).mean(dim=-1, keepdim=True).sqrt()
@@ -136,7 +147,10 @@ class DistHead(nn.Module):
         with torch.autocast(z.device.type, enabled=False):
             zf = z.float()
             mf = self.mu.float()
-            # exact expansion clamped at 0 for float stability, or direct cdist^2
+            if self.norm_mode in ("rms_z", "rms"):
+                zf = _rms_norm(zf)
+            if self.norm_mode == "rms":
+                mf = _rms_norm(mf)
             d2 = torch.cdist(zf, mf).pow(2) / self.d_model
             return d2
 
@@ -168,14 +182,17 @@ class CosineHead(nn.Module):
 class FutureJEPA(nn.Module):
     """Predictor MLP + shared readout head (DistHead or parameter-matched CosineHead)."""
 
-    def __init__(self, d_model, hidden, head_type="dist_bern", n_proto=128, tau=0.05, init_beta=1.9):
+    def __init__(self, d_model, hidden, head_type="dist_bern", n_proto=128, tau=0.05, init_beta=1.9, norm_mode="none"):
         super().__init__()
         self.head_type = head_type
+        self.norm_mode = norm_mode
         self.pred = LatentDynamics(d_model, hidden, with_token=False)
         if head_type == "dist_bern":
-            self.head = DistHead(d_model, n_proto=n_proto, tau=tau, mode="bernoulli", init_beta=init_beta)
+            self.head = DistHead(d_model, n_proto=n_proto, tau=tau, mode="bernoulli",
+                                 init_beta=init_beta, norm_mode=norm_mode)
         elif head_type == "dist_cat":
-            self.head = DistHead(d_model, n_proto=n_proto, tau=tau, mode="categorical", init_beta=init_beta)
+            self.head = DistHead(d_model, n_proto=n_proto, tau=tau, mode="categorical",
+                                 init_beta=init_beta, norm_mode=norm_mode)
         elif head_type == "cosine":
             self.head = CosineHead(d_model, n_proto=n_proto)
         else:

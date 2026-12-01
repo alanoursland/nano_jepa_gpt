@@ -32,6 +32,7 @@ def build_head(ck, device):
         n_proto=args["dj_proto"],
         tau=args["dj_tau"],
         init_beta=args["dj_beta"],
+        norm_mode=args.get("dj_norm", "none"),
     ).to(device).eval()
     dyn.load_state_dict(ck["aux"])
     return dyn
@@ -232,17 +233,24 @@ def summarize_existing():
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--models", nargs="+", default=[
+        "007:d384_l6", "e0plus_s0", "010:nextlat_l0.1_s0", "010:mtp_k2_l0.1_s0",
+        "dj_bern_s0", "dj_cos_s0", "dj_cat_s0",
+    ])
+    ap.add_argument("--out-dir", default="012")
+    ap.add_argument("--out", default="scale_diag_012")
+    ap.add_argument("--no-existing", action="store_true")
+    args = ap.parse_args()
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     vu, _ = data.load_unseen("val", V)
     seqs = [vu[i * 512:(i + 1) * 512].astype(np.int64) for i in range(64)]
     x_val = torch.tensor(np.stack(seqs), dtype=torch.long, device=device)
 
-    specs = [
-        "007:d384_l6", "e0plus_s0", "010:nextlat_l0.1_s0", "010:mtp_k2_l0.1_s0",
-        "dj_bern_s0", "dj_cos_s0", "dj_cat_s0",
-    ]
     res = {}
-    for sp in specs:
+    for sp in args.models:
         name = sp.split(":")[-1]
         r = measure_model_scales(sp, device, x_val)
         res[name] = r
@@ -255,15 +263,18 @@ def main():
             if "tgt_ent_mean" in hs:
                 extra += f" H(q)={hs['tgt_ent_mean']:.2f} max_q={hs['tgt_max_prob_mean']:.3f}"
         print(
-            f"{name:16s} lnf_rms={r['lnf_weight_rms']:.3f} h_pre={r['h_pre_norm_mean']:.1f} "
+            f"{name:22s} lnf_rms={r['lnf_weight_rms']:.3f} h_pre={r['h_pre_norm_mean']:.1f} "
             f"h_post={r['h_post_norm_mean']:.2f} logit_std={r['logit_std']:.2f} "
             f"ce_g={r['ce_grad_h_post_norm']:.4f}{extra}"
         )
 
-    out_path = OUT_DIR / "scale_diag_012.json"
+    out_dir = ROOT / "runs" / args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{args.out}.json"
     out_path.write_text(json.dumps(res, indent=1))
     print(f"wrote {out_path}")
-    summarize_existing()
+    if not args.no_existing:
+        summarize_existing()
 
 
 if __name__ == "__main__":
